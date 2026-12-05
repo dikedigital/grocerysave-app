@@ -55,7 +55,7 @@ describe('createSharedSync', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('two guards do not share (the server makes one, D-221)', () => {
+  it('each guard runs its own sync (the server makes one, D-221)', () => {
     void createSharedSync(pool).run();
     void createSharedSync(pool).run();
     expect(calls).toHaveLength(2);

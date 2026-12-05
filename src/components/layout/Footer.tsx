@@ -78,7 +78,7 @@ const Footer: React.FC = () => {
         </div>
 
         <div className="mt-8 border-t border-gray-200 pt-6 flex flex-col items-center">
-          <p className="text-sm text-gray-600">&copy; {new Date().getFullYear()} GrocerySave. All rights reserved.</p>
+          <p className="text-sm text-gray-600">GrocerySave is open source under the MIT License.</p>
           <p className="mt-2 text-sm text-gray-600 flex items-center">
             Made with <Heart className="h-4 w-4 text-red-500 mx-1" aria-hidden="true" /> for smart shoppers
           </p>
