@@ -27,11 +27,12 @@ import { createPool } from '../../server/src/db/pool';
 import { seedCatalog } from '../../server/src/db/seed';
 import { createLogger, memorySink, silentLogger } from '../../server/src/logger';
 import { parseListLine } from '../../src/utils/parseList';
+import { testPassword, testSecret } from '../fixtures/credentials';
 
 const args = process.argv.slice(2);
 const MARKER = args.includes('--marker') ? args[args.indexOf('--marker') + 1] : 'INJ';
-const SECRET = 'security-check-secret';
-const PASSWORD = 'Correct horse 42';
+const SECRET = testSecret();
+const PASSWORD = testPassword();
 
 const url = config.testDatabaseUrl;
 if (!url || !new URL(url).pathname.slice(1).includes('test')) {
@@ -84,18 +85,18 @@ async function main() {
 
   out(`# Security evidence (${new Date().toISOString()})`);
   out('');
-  out(`Real HTTP to createApp on ${base}; database \`${new URL(url).pathname.slice(1)}\`, emptied first. Password of both users: \`${PASSWORD}\`.`);
+  out(`Real HTTP to createApp on ${base}; database \`${new URL(url).pathname.slice(1)}\`, emptied first. Both users have the same random password (shown as \`<PASSWORD>\`).`);
 
   // ---------------------------------------------------------------- 1. register, login, me
   out('\n## 1. What register, login and /me answer\n');
   const regA = await call('POST', '/api/auth/register', { body: { email: '  Alice@Example.com ', password: PASSWORD, displayName: 'Alice' } });
-  out('`POST /api/auth/register` `{"email":"  Alice@Example.com ","password":"Correct horse 42","displayName":"Alice"}`:');
+  out('`POST /api/auth/register` `{"email":"  Alice@Example.com ","password":"<PASSWORD>","displayName":"Alice"}`:');
   show(regA);
   const regB = await call('POST', '/api/auth/register', { body: { email: 'bob@example.com', password: PASSWORD, displayName: 'Bob' } });
   const A = { token: `Bearer ${(regA.json as { token: string }).token}`, id: (regA.json as { user: { id: string } }).user.id };
   const Bu = { token: `Bearer ${(regB.json as { token: string }).token}`, id: (regB.json as { user: { id: string } }).user.id };
   const login = await call('POST', '/api/auth/login', { body: { email: 'ALICE@example.com', password: PASSWORD } });
-  out('\n`POST /api/auth/login` `{"email":"ALICE@example.com","password":"Correct horse 42"}`:');
+  out('\n`POST /api/auth/login` `{"email":"ALICE@example.com","password":"<PASSWORD>"}`:');
   show(login);
   const me = await call('GET', '/api/auth/me', { token: A.token });
   out('\n`GET /api/auth/me` with that token:');
@@ -235,7 +236,7 @@ async function main() {
   // ---------------------------------------------------------------- 5. no token, bad token
   out("\n## 5. No token and a bad token, on every list route (Alice's ids)\n");
   out('| Route | No token | `Bearer garbage` | Alice\'s token forged with another secret |\n|---|---|---|---|');
-  const forged = `Bearer ${jwt.sign({}, 'not-the-secret', { algorithm: 'HS256', subject: A.id, expiresIn: 600 })}`;
+  const forged = `Bearer ${jwt.sign({}, testSecret(), { algorithm: 'HS256', subject: A.id, expiresIn: 600 })}`;
   for (const route of listApiRoutes(app).filter((r) => r.access === 'signed-in')) {
     const path = route.path.replace(':id', listA).replace(':itemId', itemA);
     const statuses = [];

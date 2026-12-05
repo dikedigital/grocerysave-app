@@ -8,14 +8,16 @@ import type { Pool } from 'pg';
 import request from 'supertest';
 import type { AuthResponse } from '../../src/models';
 import { createApp, listApiRoutes } from '../src/app';
-import { DEMO_DISPLAY_NAME, DEMO_EMAIL, DEMO_PASSWORD, seedCatalog, seedDemo } from '../src/db/seed';
+import { DEMO_DISPLAY_NAME, DEMO_EMAIL, seedCatalog, seedDemo } from '../src/db/seed';
 import { createLogger, memorySink, silentLogger } from '../src/logger';
 import { count, resetDatabase, testPool } from './helpers/db';
+import { testPassword, testSecret } from '../../tests/fixtures/credentials';
 
 jest.setTimeout(60000);
 
-const SECRET = 'auth-test-secret';
-const PASSWORD = 'correct horse battery';
+const SECRET = testSecret();
+const PASSWORD = testPassword();
+const OTHER_PASSWORD = testPassword();
 
 let pool: Pool;
 beforeAll(async () => {
@@ -99,13 +101,13 @@ describe('POST /api/auth/register', () => {
     const { app } = appWithLog();
     const first = await signUp(app, 'ana@example.com', PASSWORD, 'Ana');
     for (const email of ['ANA@EXAMPLE.COM', 'Ana@Example.com', '  ana@example.com  ']) {
-      const res = await register(app, { email, password: 'another password', displayName: 'Impostor' });
+      const res = await register(app, { email, password: OTHER_PASSWORD, displayName: 'Impostor' });
       expect([email, res.status, res.body]).toEqual([email, 409, { error: 'An account with this email already exists' }]);
     }
     expect(await count(pool, 'users')).toBe(1);
     const res = await login(app, { email: 'ana@example.com', password: PASSWORD });
     expect([res.status, res.body.user]).toEqual([200, first.user]);
-    expect((await login(app, { email: 'ana@example.com', password: 'another password' })).status).toBe(401);
+    expect((await login(app, { email: 'ana@example.com', password: OTHER_PASSWORD })).status).toBe(401);
   });
 
   it('five simultaneous sign-ups with the same email in different cases: one 201, four 409, never 500', async () => {
@@ -201,12 +203,13 @@ describe('POST /api/auth/register', () => {
 
   it('the log records the new user id, never the email or the password', async () => {
     const { app, sink } = appWithLog();
-    const { user } = await signUp(app, 'secret.person@example.com', 'hunter2-hunter2');
-    await register(app, { email: 'secret.person@example.com', password: 'hunter2-hunter2' });
+    const password = testPassword();
+    const { user } = await signUp(app, 'secret.person@example.com', password);
+    await register(app, { email: 'secret.person@example.com', password });
     expect(sink.records.find((r) => r.event === 'user_registered')).toMatchObject({ level: 'info', userId: user.id });
     expect(sink.records.find((r) => r.event === 'registration_refused')).toMatchObject({ level: 'info', reason: 'email_taken' });
     const logged = JSON.stringify(sink.records);
-    expect(logged).not.toContain('hunter2');
+    expect(logged).not.toContain(password);
     expect(logged).not.toContain('secret.person');
   });
 });
@@ -226,7 +229,7 @@ describe('POST /api/auth/login', () => {
   it('a wrong password and an unknown email give the same 401 and the same body', async () => {
     const { app, sink } = appWithLog();
     await signUp(app, 'ana@example.com');
-    const wrong = await login(app, { email: 'ana@example.com', password: 'not the password' });
+    const wrong = await login(app, { email: 'ana@example.com', password: OTHER_PASSWORD });
     const unknown = await login(app, { email: 'nobody@example.com', password: PASSWORD });
     expect([wrong.status, wrong.body]).toEqual([401, { error: 'Invalid email or password' }]);
     expect([unknown.status, unknown.body]).toEqual([wrong.status, wrong.body]);
@@ -254,10 +257,11 @@ describe('POST /api/auth/login', () => {
 
   it('the password is compared exactly: case and surrounding spaces matter', async () => {
     const { app } = appWithLog();
-    await signUp(app, 'ana@example.com', '  Spaced Out  ');
-    expect((await login(app, { email: 'ana@example.com', password: '  Spaced Out  ' })).status).toBe(200);
-    expect((await login(app, { email: 'ana@example.com', password: 'Spaced Out' })).status).toBe(401);
-    expect((await login(app, { email: 'ana@example.com', password: '  spaced out  ' })).status).toBe(401);
+    const spaced = `  ${PASSWORD}  `;
+    await signUp(app, 'ana@example.com', spaced);
+    expect((await login(app, { email: 'ana@example.com', password: spaced })).status).toBe(200);
+    expect((await login(app, { email: 'ana@example.com', password: PASSWORD })).status).toBe(401);
+    expect((await login(app, { email: 'ana@example.com', password: spaced.toLowerCase() })).status).toBe(401);
   });
 
   it('the 72-byte password followed by anything is refused (bcrypt would ignore the extra bytes)', async () => {
@@ -292,10 +296,11 @@ describe('POST /api/auth/login', () => {
     expect([res.status, res.body]).toEqual([400, { error }]);
   });
 
-  it('the seeded demo user logs in with demo1234 (the seed hashes like registration)', async () => {
+  it('the seeded demo user logs in with the demo password (the seed hashes like registration)', async () => {
+    const demoPassword = testPassword();
     await seedCatalog(pool, { logger: silentLogger });
-    await seedDemo(pool, { logger: silentLogger });
-    const res = await login(appWithLog().app, { email: DEMO_EMAIL.toUpperCase(), password: DEMO_PASSWORD });
+    await seedDemo(pool, { logger: silentLogger, password: demoPassword });
+    const res = await login(appWithLog().app, { email: DEMO_EMAIL.toUpperCase(), password: demoPassword });
     expect(res.status).toBe(200);
     expect(res.body.user).toMatchObject({ email: DEMO_EMAIL, displayName: DEMO_DISPLAY_NAME });
   });
@@ -334,7 +339,7 @@ describe('GET /api/auth/me and requireAuth', () => {
     }],
     ['a token signed with another secret', async (app: ReturnType<typeof createApp>) => {
       const { user } = await signUp(app, 'other@example.com');
-      return `Bearer ${jwt.sign({}, 'not-the-secret', { algorithm: 'HS256', subject: user.id, expiresIn: 600 })}`;
+      return `Bearer ${jwt.sign({}, testSecret(), { algorithm: 'HS256', subject: user.id, expiresIn: 600 })}`;
     }],
     ['an alg:none token', async (app: ReturnType<typeof createApp>) => {
       const { user } = await signUp(app, 'other@example.com');
@@ -382,7 +387,7 @@ describe('GET /api/auth/me and requireAuth', () => {
   });
 
   it('a token made by an app with another secret is refused by this one', async () => {
-    const other = createApp(pool, { jwtSecret: 'another-secret', logger: silentLogger });
+    const other = createApp(pool, { jwtSecret: testSecret(), logger: silentLogger });
     const { token } = await signUp(other);
     const res = await me(appWithLog().app, `Bearer ${token}`);
     expect([res.status, res.body]).toEqual([401, { error: 'Invalid token' }]);

@@ -17,10 +17,11 @@ import { seedCatalog } from '../src/db/seed';
 import { createLogger, memorySink, silentLogger } from '../src/logger';
 import { signToken } from '../src/services/tokens';
 import { resetDatabase, testPool } from './helpers/db';
+import { testSecret } from '../../tests/fixtures/credentials';
 
 jest.setTimeout(60000);
 
-const SECRET = 'routes-test-secret';
+const SECRET = testSecret();
 const PATH = '/api/routes/optimize';
 const HOME = { lat: 29.2, lng: -81.045 };
 const NO_ORIGIN = 'origin: give an origin, or save a home location in your preferences';

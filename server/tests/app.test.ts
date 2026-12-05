@@ -7,9 +7,9 @@ import net from 'node:net';
 import type { Pool } from 'pg';
 import request from 'supertest';
 import { createApp, JSON_BODY_LIMIT } from '../src/app';
-import { DEFAULT_JWT_SECRET } from '../src/config';
 import { createPool } from '../src/db/pool';
 import { createLogger, memorySink } from '../src/logger';
+import { testPassword, testSecret } from '../../tests/fixtures/credentials';
 import { resetDatabase, testDatabaseUrl, testPool } from './helpers/db';
 
 jest.setTimeout(30000);
@@ -26,7 +26,7 @@ afterAll(async () => {
 /** An app on `db` whose log records (debug and up) are collected in `sink.records`. */
 function appWithLog(db: Pool = pool) {
   const sink = memorySink();
-  const app = createApp(db, { logger: createLogger({ level: 'debug', sinks: [sink], component: 'test.http' }) });
+  const app = createApp(db, { jwtSecret: testSecret(), logger: createLogger({ level: 'debug', sinks: [sink], component: 'test.http' }) });
   return { app, sink };
 }
 
@@ -43,17 +43,8 @@ describe('createApp', () => {
     }
   });
 
-  it('warns once when tokens would be signed with the built-in development secret (D-122)', () => {
-    const records = (jwtSecret: string) => {
-      const sink = memorySink();
-      createApp(pool, { jwtSecret, logger: createLogger({ level: 'info', sinks: [sink] }) });
-      return sink.records.filter((r) => r.event === 'jwt_secret_default');
-    };
-    const warned = records(DEFAULT_JWT_SECRET);
-    expect(warned).toHaveLength(1);
-    expect(warned[0]).toMatchObject({ level: 'warn', message: expect.stringContaining('JWT_SECRET is not set') });
-    expect(JSON.stringify(warned)).not.toContain(DEFAULT_JWT_SECRET);
-    expect(records('a-real-secret')).toEqual([]);
+  it('has no built-in secret: an empty one is refused, naming JWT_SECRET (D-280, replacing D-122)', () => {
+    expect(() => createApp(pool, { jwtSecret: '' })).toThrow(/non-empty string \(set JWT_SECRET\)/);
   });
 
   it('does not advertise Express (no X-Powered-By)', async () => {
@@ -220,13 +211,14 @@ describe('malformed JSON bodies: JSON 400', () => {
 
   it('never echoes the body back or writes it to the log (it may hold a password)', async () => {
     const { app, sink } = appWithLog();
+    const password = testPassword();
     const res = await request(app)
       .post('/api/auth/login')
       .set('Content-Type', 'application/json')
-      .send("{'email': 'a@b.test', 'password': 'hunter2-secret'}");
+      .send(`{'email': 'a@b.test', 'password': '${password}'}`);
     expect(res.status).toBe(400);
-    expect(res.text).not.toContain('hunter2');
-    expect(JSON.stringify(sink.records)).not.toContain('hunter2');
+    expect(res.text).not.toContain(password);
+    expect(JSON.stringify(sink.records)).not.toContain(password);
     expect(sink.records.filter((r) => r.level === 'error')).toEqual([]);
   });
 

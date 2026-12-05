@@ -3,6 +3,7 @@
  * `data/products.csv`), `seedDemo` (demo users, preferences, household and lists) and `seed` (all
  * of it, with a price sync in between). All idempotent. Decisions D-84 and D-98 to D-103.
  */
+import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
@@ -11,7 +12,7 @@ import { config } from '../config';
 import { errorMessage } from '../errors';
 import { syncPrices } from '../jobs/syncPrices';
 import { logger as rootLogger, type Logger } from '../logger';
-import { hashPassword } from '../services/passwords';
+import { hashPassword, passwordProblem } from '../services/passwords';
 
 export interface SeedOptions {
   /** Folder holding stores.csv and products.csv; default config.dataDir (DATA_DIR, ./data). */
@@ -157,7 +158,6 @@ export async function seedCatalog(pool: Pool, options: SeedOptions = {}): Promis
 
 export const DEMO_EMAIL = 'demo@grocerysave.test';
 export const PARTNER_EMAIL = 'partner@grocerysave.test';
-export const DEMO_PASSWORD = 'demo1234';
 export const DEMO_DISPLAY_NAME = 'Demo Shopper';
 /** Not fixed by the spec (D-98). */
 export const PARTNER_DISPLAY_NAME = 'Demo Partner';
@@ -203,7 +203,9 @@ const DEMO_LOCK_KEY = 'grocerysave.seedDemo';
 
 /**
  * Creates the demo data of TECH_SPEC 4.3, in one transaction: the users `demo@grocerysave.test`
- * ("Demo Shopper") and `partner@grocerysave.test` with the password `demo1234` (bcrypt, cost 10);
+ * ("Demo Shopper") and `partner@grocerysave.test`, both with the password `options.password`, else
+ * DEMO_PASSWORD (bcrypt, cost 10). There is no built-in password (D-281): with neither, the users get
+ * a random password nobody knows, so they cannot log in, and a warning says so;
  * preferences for the demo user (home 29.2000, -81.0450); the "Demo household" (demo user owner,
  * both members); the list "Weekly basics" (GS-001..GS-016) and the list "Party supplies", shared
  * with the household, including the unmatched "Birthday candles".
@@ -214,9 +216,13 @@ const DEMO_LOCK_KEY = 'grocerysave.seedDemo';
  * advisory lock keeps two concurrent runs from creating two households or lists.
  * Rejects, writing nothing, when a product it needs is missing (run seedCatalog first).
  */
-export async function seedDemo(pool: Pool, options: { logger?: Logger } = {}): Promise<void> {
+export async function seedDemo(pool: Pool, options: { logger?: Logger; password?: string } = {}): Promise<void> {
   const startedAt = Date.now();
   const log = options.logger ?? seedLogger;
+  const chosen = options.password ?? config.demoPassword;
+  const problem = chosen === '' ? null : passwordProblem(chosen);
+  if (problem) throw new Error(`seedDemo: the demo password (DEMO_PASSWORD) ${problem}`);
+  const password = chosen === '' ? randomBytes(24).toString('base64url') : chosen;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -241,7 +247,10 @@ export async function seedDemo(pool: Pool, options: { logger?: Logger } = {}): P
     const ensureUser = async (email: string, displayName: string): Promise<string> => {
       const existing = await client.query<{ id: string }>('SELECT id FROM users WHERE email = $1', [email]);
       if (existing.rows[0]) return existing.rows[0].id;
-      const hash = await hashPassword(DEMO_PASSWORD); // bcryptjs, cost 10: the same hashing as registration
+      if (chosen === '' && report.usersCreated === 0) {
+        log.warn('demo_password_unset', 'DEMO_PASSWORD is not set: the demo users get a random password and cannot log in. Set it and reset the database to log in as them.', { email });
+      }
+      const hash = await hashPassword(password); // bcryptjs, cost 10: the same hashing as registration
       const inserted = await client.query<{ id: string }>(
         'INSERT INTO users (email, password_hash, display_name) VALUES ($1, $2, $3) RETURNING id',
         [email, hash, displayName],

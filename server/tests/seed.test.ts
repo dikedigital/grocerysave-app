@@ -6,11 +6,12 @@ import type { Pool } from 'pg';
 import type { Product } from '../../src/models';
 import { config } from '../src/config';
 import {
-  DEMO_EMAIL, DEMO_PASSWORD, PARTNER_EMAIL, PARTY_SUPPLIES, PARTY_SUPPLIES_ITEMS, WEEKLY_BASICS, WEEKLY_BASICS_ITEMS,
+  DEMO_EMAIL, PARTNER_EMAIL, PARTY_SUPPLIES, PARTY_SUPPLIES_ITEMS, WEEKLY_BASICS, WEEKLY_BASICS_ITEMS,
   seed, seedCatalog, seedDemo,
 } from '../src/db/seed';
 import { createLogger, memorySink } from '../src/logger';
 import { matchCatalogItem } from '../src/services/catalogMatch';
+import { testPassword } from '../../tests/fixtures/credentials';
 import { count, resetDatabase, testPool } from './helpers/db';
 
 jest.setTimeout(60000);
@@ -62,16 +63,16 @@ describe('seedDemo: the demo data of TECH_SPEC 4.3', () => {
   });
 
   it('two users, with the demo password hashed by bcrypt at cost 10', async () => {
-    await seedDemo(pool, quiet);
+    const demoPassword = testPassword();
+    await seedDemo(pool, { ...quiet, password: demoPassword });
     const { rows } = await pool.query('SELECT email, display_name, password_hash FROM users ORDER BY email');
     expect(rows.map((row) => [row.email, row.display_name])).toEqual([[DEMO_EMAIL, 'Demo Shopper'], [PARTNER_EMAIL, 'Demo Partner']]);
     expect(DEMO_EMAIL).toBe('demo@grocerysave.test');
     expect(PARTNER_EMAIL).toBe('partner@grocerysave.test');
-    expect(DEMO_PASSWORD).toBe('demo1234');
     for (const row of rows) {
-      expect(row.password_hash).not.toContain(DEMO_PASSWORD);
+      expect(row.password_hash).not.toContain(demoPassword);
       expect(bcrypt.getRounds(row.password_hash)).toBe(10);
-      expect(await bcrypt.compare('demo1234', row.password_hash)).toBe(true);
+      expect(await bcrypt.compare(demoPassword, row.password_hash)).toBe(true);
       expect(await bcrypt.compare('wrong', row.password_hash)).toBe(false);
     }
   });

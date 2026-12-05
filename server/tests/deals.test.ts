@@ -21,10 +21,11 @@ import { createLogger, memorySink, silentLogger } from '../src/logger';
 import { generateDealNotifications } from '../src/services/notifications';
 import { signToken } from '../src/services/tokens';
 import { count, resetDatabase, testPool } from './helpers/db';
+import { testSecret } from '../../tests/fixtures/credentials';
 
 jest.setTimeout(120000);
 
-const SECRET = 'deals-test-secret';
+const SECRET = testSecret();
 
 /** The demo user's deals on the seeded data (threshold 10, every chain), best first: worked out in M38.2. */
 const DEMO_DEALS: Array<[string, string, number, number, boolean]> = [

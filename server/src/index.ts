@@ -12,13 +12,15 @@
  *   7. on SIGINT or SIGTERM: stop accepting connections, stop the scheduler (waiting for a sync in
  *      progress), close the pool, exit 0 (D-225). A second signal, or a shutdown taking longer than
  *      SHUTDOWN_TIMEOUT_MS, exits at once with 1.
- * A failure before listening (database unreachable, port in use) is logged and exits with 1.
+ * Before step 1, DATABASE_URL and JWT_SECRET must be set: when either is missing the process prints
+ * which one on stderr and exits with 1 (D-280). A failure before listening (database unreachable, port
+ * in use) is logged and exits with 1.
  */
 import type { Server } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createApp } from './app';
-import { config } from './config';
+import { assertEnv, config, missingEnv, SERVER_ENV } from './config';
 import { migrate } from './db/migrate';
 import { closePool, getPool } from './db/pool';
 import { seed } from './db/seed';
@@ -121,6 +123,16 @@ async function main(): Promise<void> {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+}
+
+// No built-in credentials (D-280): stop before touching anything when they are missing. Printed on
+// stderr as well as logged, so the message shows even with LOG_CONSOLE=false or LOG_LEVEL=silent.
+try {
+  assertEnv(SERVER_ENV);
+} catch (error) {
+  process.stderr.write(`The server cannot start: ${errorMessage(error)}\n`);
+  log.error('config_missing', `the server cannot start: ${errorMessage(error)}`, { missing: missingEnv(SERVER_ENV) });
+  process.exit(1);
 }
 
 main().catch(async (error) => {

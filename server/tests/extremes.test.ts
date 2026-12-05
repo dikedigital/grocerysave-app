@@ -13,9 +13,10 @@ import { seedCatalog } from '../src/db/seed';
 import { createLogger, memorySink, silentLogger } from '../src/logger';
 import { signToken } from '../src/services/tokens';
 import { resetDatabase, testPool } from './helpers/db';
+import { testPassword, testSecret } from '../../tests/fixtures/credentials';
 
 jest.setTimeout(120000);
-const SECRET = 'extremes-secret';
+const SECRET = testSecret();
 
 let pool: Pool;
 let app: ReturnType<typeof createApp>;
@@ -273,7 +274,7 @@ describe('JSON bodies of the wrong shape', () => {
     ['import', 'post', IMPORT, { format: ['text'], content: 'milk' }, 'format: must be "text" or "csv"'],
     ['import', 'post', IMPORT, { type: 'text', text: 'milk' }, 'format: is required; content: is required'],
     ['rename list', 'patch', LIST, { householdId: 5 }, 'householdId: must be a household id or null'],
-    ['register', 'post', () => '/api/auth/register', { email: ['a@b.co'], password: 'longenough' }, 'email: must be text'],
+    ['register', 'post', () => '/api/auth/register', { email: ['a@b.co'], password: testPassword() }, 'email: must be text'],
     ['login', 'post', () => '/api/auth/login', { user: { email: 'a@b.co', password: 'x' } }, 'email: is required; password: is required'],
   ] as Array<[string, Method, () => string, unknown, string]>)('%s with %j: 400 %p', async (_label, method, path, body, error) => {
     await refused(method, path(), body, 400, error);

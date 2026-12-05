@@ -132,7 +132,7 @@ Each target is checked by automated tests:
 
 ```bash
 npm ci
-cp .env.example .env        # then edit DATABASE_URL
+cp .env.example .env        # then fill in DATABASE_URL, TEST_DATABASE_URL, JWT_SECRET, DEMO_PASSWORD
 export $(grep -v '^#' .env | xargs)
 npm run db:reset            # create the schema, load stores, products, prices and demo data
 npm run dev                 # API on :3001, web app on :5173
@@ -146,7 +146,13 @@ npm start                   # http://localhost:3001
 ```
 
 The server applies pending migrations on start and seeds an empty database by itself.
-The demo account is defined in `server/src/db/seed.ts`.
+
+There are no built-in credentials. The server stops at start-up with a message naming what is
+missing when `DATABASE_URL` or `JWT_SECRET` is unset, and the database commands stop without
+`DATABASE_URL`. The demo users (`demo@grocerysave.test` and `partner@grocerysave.test`, defined in
+`server/src/db/seed.ts`) log in with `DEMO_PASSWORD`; without it they get a random password that
+nobody knows. The tests make their own random secrets and passwords
+(`tests/fixtures/credentials.ts`).
 
 ## Commands
 

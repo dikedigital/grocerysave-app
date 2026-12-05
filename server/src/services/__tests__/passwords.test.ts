@@ -8,6 +8,7 @@ import {
   passwordProblem,
   verifyPassword,
 } from '../passwords';
+import { testPassword } from '../../../../tests/fixtures/credentials';
 
 jest.setTimeout(30000);
 
@@ -40,21 +41,22 @@ describe('password rules (D-120)', () => {
 });
 
 describe('hashPassword / verifyPassword', () => {
+  const PASSWORD = testPassword();
   let hash: string;
   beforeAll(async () => {
-    hash = await hashPassword('correct horse');
+    hash = await hashPassword(PASSWORD);
   });
 
   it('hashes with bcrypt at cost 10, never storing the password', () => {
     expect(BCRYPT_COST).toBe(10);
     expect(hash).toMatch(/^\$2[aby]\$10\$.{53}$/);
-    expect(hash).not.toContain('correct horse');
+    expect(hash).not.toContain(PASSWORD);
   });
 
   it('verifies the right password only (case and spaces matter)', async () => {
-    expect(await verifyPassword('correct horse', hash)).toBe(true);
-    expect(await verifyPassword('Correct horse', hash)).toBe(false);
-    expect(await verifyPassword(' correct horse', hash)).toBe(false);
+    expect(await verifyPassword(PASSWORD, hash)).toBe(true);
+    expect(await verifyPassword(PASSWORD.toLowerCase(), hash)).toBe(false);
+    expect(await verifyPassword(` ${PASSWORD}`, hash)).toBe(false);
     expect(await verifyPassword('', hash)).toBe(false);
   });
 

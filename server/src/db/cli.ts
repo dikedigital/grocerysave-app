@@ -9,10 +9,11 @@
  *
  * Uses DATABASE_URL (config.databaseUrl). Prints one summary line on stdout (the execution log goes
  * to stderr and logs/app/), closes the pool, and exits 0 on success, 1 on failure (for `sync`: when
- * a chain's run ends in `error`, after printing the summary), 2 for a wrong command (D-103).
+ * a chain's run ends in `error`, after printing the summary), 2 for a wrong command (D-103). Without
+ * DATABASE_URL it prints that on stderr and exits 1 before connecting (D-280: no built-in URL).
  */
 import type { Pool } from 'pg';
-import { config } from '../config';
+import { assertEnv, config } from '../config';
 import { errorMessage } from '../errors';
 import { syncPrices } from '../jobs/syncPrices';
 import { logger as rootLogger } from '../logger';
@@ -77,6 +78,13 @@ async function main(argv: string[]): Promise<number> {
     process.stderr.write(`usage: tsx server/src/db/cli.ts <${COMMANDS.join('|')}>\n`);
     log.error('cli_usage', `wrong command line: ${JSON.stringify(argv)}`, { argv });
     return 2;
+  }
+  try {
+    assertEnv(['DATABASE_URL']);
+  } catch (error) {
+    process.stderr.write(`db ${command} cannot start: ${errorMessage(error)}\n`);
+    log.error('config_missing', `db ${command} cannot start: ${errorMessage(error)}`, { command, missing: ['DATABASE_URL'] });
+    return 1;
   }
   const startedAt = Date.now();
   const database = databaseName(config.databaseUrl);

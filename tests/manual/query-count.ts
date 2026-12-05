@@ -20,6 +20,9 @@ import { migrate } from '../../server/src/db/migrate';
 import { createPool } from '../../server/src/db/pool';
 import { silentLogger } from '../../server/src/logger';
 import { signToken } from '../../server/src/services/tokens';
+import { testSecret } from '../fixtures/credentials';
+
+const SECRET = testSecret();
 
 const LOG_FILE = process.argv[2] ?? path.join(os.homedir(), '.local/gs-postgres.log');
 const url = config.testDatabaseUrl;
@@ -44,7 +47,7 @@ async function main() {
        INSERT INTO list_items (list_id, name, position) SELECT l.id, 'item ' || p, p FROM l, generate_series(0, $3::int - 1) p`,
       [rows[0].id, lists, items],
     );
-    return { id: rows[0].id, token: `Bearer ${signToken(rows[0].id, 'query-count-secret')}` };
+    return { id: rows[0].id, token: `Bearer ${signToken(rows[0].id, SECRET)}` };
   };
   const users = { 20: await makeUser(20, 10), 1: await makeUser(1, 10), 100: await makeUser(100, 10) };
   await setup.end();
@@ -54,7 +57,7 @@ async function main() {
   await admin.query(`ALTER DATABASE "${database}" SET log_statement = 'all'`);
   try {
     const pool = createPool(url); // new sessions: they log every statement
-    const app = createApp(pool, { jwtSecret: 'query-count-secret', logger: silentLogger });
+    const app = createApp(pool, { jwtSecret: SECRET, logger: silentLogger });
     const server = app.listen(0, '127.0.0.1');
     await new Promise((resolve) => server.once('listening', resolve));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

@@ -12,10 +12,11 @@ import { withTransaction } from '../src/db/tx';
 import { BUMP_UPDATED_AT, updateList } from '../src/services/lists';
 import { signToken } from '../src/services/tokens';
 import { count, resetDatabase, testPool } from './helpers/db';
+import { testSecret } from '../../tests/fixtures/credentials';
 
 jest.setTimeout(60000);
 
-const SECRET = 'lists-test-secret';
+const SECRET = testSecret();
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const NOBODYS_LIST = '3f0c6a9e-2b1d-4c8e-9a7f-1e2d3c4b5a69';
 

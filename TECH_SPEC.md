@@ -168,8 +168,9 @@ seed(pool, options?): Promise<void>                                 // seedCatal
 ```
 
 All three are idempotent: a second call changes no row counts. `seed` throws if any chain's sync
-fails; `seedDemo` throws if the catalog is missing. `seedDemo` creates, with `DEMO_PASSWORD =
-'demo1234'` hashed with bcrypt:
+fails; `seedDemo` throws if the catalog is missing. `seedDemo` creates, with the password from the `DEMO_PASSWORD`
+environment variable (or its `password` option) hashed with bcrypt, and a random password nobody
+knows when neither is set:
 
 - users `demo@grocerysave.test` (display name "Demo Shopper") and `partner@grocerysave.test`;
 - preferences for the demo user with home at latitude 29.2000, longitude -81.0450;
@@ -181,7 +182,7 @@ fails; `seedDemo` throws if the catalog is missing. `seedDemo` creates, with `DE
   matched items plus one item named "Birthday candles" that matches no product.
 
 It never overwrites existing demo preferences or lists, and re-attaches "Party supplies" to the
-household on every run. It exports `DEMO_EMAIL`, `PARTNER_EMAIL` and `DEMO_PASSWORD`.
+household on every run. It exports `DEMO_EMAIL` and `PARTNER_EMAIL`.
 
 The CLI `tsx server/src/db/cli.ts <migrate|seed|reset|sync>`: `migrate` applies migrations; `seed`
 migrates then seeds; `reset` migrates with `reset: true` then seeds; `sync` runs `syncPrices`. It
@@ -1158,8 +1159,11 @@ const DealsList: React.FC<{ deals: DealView[] }>;
 
 ## 8. Configuration and commands
 
-Environment: `DATABASE_URL`, `TEST_DATABASE_URL` (wiped by the API tests), `JWT_SECRET`, `PORT`
-(3001), `DATA_DIR` (`./data`), `PRICE_SYNC_INTERVAL_MINUTES` (15; 0 disables). See `.env.example`.
+Environment: `DATABASE_URL`, `TEST_DATABASE_URL` (wiped by the API tests), `JWT_SECRET`,
+`DEMO_PASSWORD`, `PORT` (3001), `DATA_DIR` (`./data`), `PRICE_SYNC_INTERVAL_MINUTES` (15; 0
+disables). See `.env.example`. There are no built-in credentials: the server stops at start-up with a
+message naming the missing variable when `DATABASE_URL` or `JWT_SECRET` is unset, and the database
+commands stop without `DATABASE_URL`.
 Run every command from the repository root.
 
 | Command | Purpose |

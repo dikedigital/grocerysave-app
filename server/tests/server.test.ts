@@ -13,11 +13,15 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { Pool } from 'pg';
+import { testPassword, testSecret } from '../../tests/fixtures/credentials';
 import { count, testDatabaseUrl, testPool } from './helpers/db';
 
 jest.setTimeout(180000);
 
 const ROOT = path.resolve(__dirname, '../..');
+/** Random per run (D-282): the server's token secret and the seeded demo users' password. */
+const SERVER_SECRET = testSecret();
+const DEMO_PASSWORD = testPassword();
 const TSX = path.join(ROOT, 'node_modules/.bin/tsx');
 
 let pool: Pool;
@@ -91,7 +95,7 @@ async function startServer(env: Record<string, string> = {}, options: { perTest:
   const child = spawn(TSX, ['server/src/index.ts'], {
     cwd: ROOT,
     env: {
-      ...process.env, DATABASE_URL: testDatabaseUrl(), PORT: String(port), STATIC_DIR: client, JWT_SECRET: 'server-test-secret',
+      ...process.env, DATABASE_URL: testDatabaseUrl(), PORT: String(port), STATIC_DIR: client, JWT_SECRET: SERVER_SECRET, DEMO_PASSWORD,
       PRICE_SYNC_INTERVAL_MINUTES: '0', LOG_LEVEL: 'info', LOG_DIR: '', LOG_CONSOLE: 'true', ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -144,7 +148,7 @@ describe('the first start on an empty database, then the real requests', () => {
   it('the health check, and a login as the demo user', async () => {
     const health = await fetch(`${server.url}/api/health`);
     expect([health.status, await health.json()]).toEqual([200, { ok: true }]);
-    const login = await fetch(`${server.url}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'demo@grocerysave.test', password: 'demo1234' }) });
+    const login = await fetch(`${server.url}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'demo@grocerysave.test', password: DEMO_PASSWORD }) });
     const body = (await login.json()) as { token: unknown; user: { email: string } };
     expect([login.status, body.user.email, typeof body.token]).toEqual([200, 'demo@grocerysave.test', 'string']);
   });
@@ -214,7 +218,7 @@ describe('later starts', () => {
     const port = await freePort();
     const child = spawn('npm', ['start'], {
       cwd: ROOT,
-      env: { ...process.env, DATABASE_URL: testDatabaseUrl(), PORT: String(port), STATIC_DIR: client, JWT_SECRET: 'server-test-secret', PRICE_SYNC_INTERVAL_MINUTES: '0', LOG_LEVEL: 'info', LOG_DIR: '', LOG_CONSOLE: 'true' },
+      env: { ...process.env, DATABASE_URL: testDatabaseUrl(), PORT: String(port), STATIC_DIR: client, JWT_SECRET: SERVER_SECRET, DEMO_PASSWORD, PRICE_SYNC_INTERVAL_MINUTES: '0', LOG_LEVEL: 'info', LOG_DIR: '', LOG_CONSOLE: 'true' },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
     });
@@ -233,7 +237,17 @@ describe('later starts', () => {
   });
 
   it('a database it cannot reach: logged, exit 1', async () => {
-    await expect(startServer({ DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:1/grocerysave_test' })).rejects.toThrow(/exited with 1 before listening[\s\S]*could not start/);
+    await expect(startServer({ DATABASE_URL: 'postgres://127.0.0.1:1/grocerysave_test' })).rejects.toThrow(/exited with 1 before listening[\s\S]*could not start/);
+  });
+
+  it('without JWT_SECRET: says so on stderr and exits 1 before connecting (no built-in secret, D-280)', async () => {
+    await expect(startServer({ JWT_SECRET: '', LOG_CONSOLE: 'false' })).rejects.toThrow(
+      /exited with 1 before listening[\s\S]*The server cannot start: JWT_SECRET is not set\. Copy \.env\.example to \.env/,
+    );
+  });
+
+  it('without DATABASE_URL and JWT_SECRET: names both, exit 1 (no built-in database URL, D-280)', async () => {
+    await expect(startServer({ DATABASE_URL: ' ', JWT_SECRET: '' })).rejects.toThrow(/exited with 1 before listening[\s\S]*DATABASE_URL and JWT_SECRET are not set/);
   });
 
   it('a port already in use: logged, exit 1', async () => {

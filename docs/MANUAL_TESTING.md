@@ -199,7 +199,7 @@ grep '"level":"info"' logs/app/grocerysave-*.log | grep -o '"event":"[a-z_]*"' |
 The API tests (`npm run test:api`), `tests/manual/sync-run.ts` and, later, the server need Postgres
 13+. This machine had the PostgreSQL 16 binaries but no server, so a private cluster was created
 (D-92). It lives outside the repository, in `~/.local/gs-postgres`, listens on localhost only and
-uses the URLs of `.env.example`:
+uses trust authentication, so its URLs carry no password:
 
 ```bash
 export PGDATA=$HOME/.local/gs-postgres
@@ -208,8 +208,10 @@ initdb -D "$PGDATA" -U postgres --auth=trust -E UTF8 --locale=C.UTF-8
 pg_ctl -D "$PGDATA" -l $HOME/.local/gs-postgres.log -o "-c listen_addresses=localhost -c port=5432 -c unix_socket_directories=/tmp" start
 psql -h localhost -U postgres -c 'CREATE DATABASE grocerysave' -c 'CREATE DATABASE grocerysave_test'
 # every session
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export DATABASE_URL=postgres://postgres@localhost:5432/grocerysave
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
+export JWT_SECRET=$(openssl rand -hex 32)          # required by the server (no built-in secret)
+export DEMO_PASSWORD=$(openssl rand -hex 8)        # the demo users' password; echo "$DEMO_PASSWORD" to see it
 # after a reboot: the start line above; to stop: pg_ctl -D "$PGDATA" stop
 ```
 
@@ -2555,8 +2557,8 @@ Spec: TECH_SPEC 4.3 (with it, all of section 4 is done). Decisions D-98 to D-103
 empties it.
 
 ```bash
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export DATABASE_URL=postgres://postgres@localhost:5432/grocerysave
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 ```
 
 ### M22.1 The automated tests
@@ -2634,7 +2636,7 @@ Expected:
 The password can be checked without the API:
 
 ```bash
-psql "$DATABASE_URL" -Atc "SELECT password_hash FROM users WHERE email = 'demo@grocerysave.test'" | xargs -I{} node -e "console.log(require('bcryptjs').compareSync('demo1234', '{}'))"
+psql "$DATABASE_URL" -Atc "SELECT password_hash FROM users WHERE email = 'demo@grocerysave.test'" | xargs -I{} node -e "console.log(require('bcryptjs').compareSync(process.env.DEMO_PASSWORD, '{}'))"
 ```
 
 Expected: `true`.
@@ -2716,7 +2718,7 @@ says `demo data ready: nothing new; kept existing list(s) "Weekly basics", "Part
 |---|---|
 | `npx tsx server/src/db/cli.ts; echo $?` | `usage: tsx server/src/db/cli.ts <migrate\|seed\|reset\|sync>` on stderr, `2` |
 | `npx tsx server/src/db/cli.ts seedz; echo $?` | the same usage line, `2` |
-| `DATABASE_URL=postgres://postgres:postgres@localhost:5432/nope npm run -s db:migrate 2>&1 \| grep failed; echo ${PIPESTATUS[0]}` | `migrate failed: database "nope" does not exist` and the `cli_failed` log line; `1` |
+| `DATABASE_URL=postgres://postgres@localhost:5432/nope npm run -s db:migrate 2>&1 \| grep failed; echo ${PIPESTATUS[0]}` | `migrate failed: database "nope" does not exist` and the `cli_failed` log line; `1` |
 | with a chain `mystery` / provider `toString` added (M20.5), `npm run -s sync-prices 2>/dev/null; echo $?` | `sync: 8 chains ok, 1 failed (mystery: Unknown price provider "toString" ...), 1136 price rows written`, `1` |
 
 ### M22.8 The deliberate-bug check
@@ -2742,7 +2744,7 @@ and runs that test 5 times: 5 of 5 failed for both
 ### M22.9 Not verified yet (end of the data layer)
 
 - **Anything through HTTP**: the API (TECH_SPEC 6) is not built. So nobody has yet logged in as
-  `demo@grocerysave.test` / `demo1234` through `POST /api/auth/login`; only `bcrypt.compare` on the
+  `demo@grocerysave.test` / `$DEMO_PASSWORD` through `POST /api/auth/login`; only `bcrypt.compare` on the
   stored hash was checked (M22.3). Nobody has seen "Party supplies" as the partner through the
   household rules, compared or optimised "Weekly basics" through the API, or used
   `GET /api/sync/status` / `POST /api/sync/run`. Nothing is testable in the browser yet.
@@ -2822,7 +2824,7 @@ here yet (`jest: Permission denied`, which means "not installed", see 0.1).
 ### M23.3 Start the skeleton
 
 ```bash
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave   # any reachable database
+export DATABASE_URL=postgres://postgres@localhost:5432/grocerysave   # any reachable database
 npx tsx tests/manual/api-skeleton.ts
 ```
 
@@ -2843,7 +2845,7 @@ takes a few seconds; wait for that line. Leave it running, and use a second term
 | 6 | `curl -s -w ' %{http_code}\n' -X DELETE $B/health` | `{"error":"Not found: DELETE /api/health"} 404` (D-109) |
 | 7 | `curl -s -w ' %{http_code}\n' "$B/nope?q=milk"` | `{"error":"Not found: GET /api/nope"} 404`, without the query string |
 | 8 | `curl -s -w ' %{http_code}\n' -H 'Content-Type: application/json' -d '{"email":' $B/auth/login` | `{"error":"Malformed JSON body"} 400` |
-| 9 | `curl -s -w ' %{http_code}\n' -H 'Content-Type: application/json' -d "{'password': 'hunter2'}" $B/auth/login` | `{"error":"Malformed JSON body"} 400`, and `hunter2` appears neither in the answer nor in the log (M23.6) |
+| 9 | `curl -s -w ' %{http_code}\n' -H 'Content-Type: application/json' -d "{'password': 'canary-value'}" $B/auth/login` | `{"error":"Malformed JSON body"} 400`, and `canary-value` appears neither in the answer nor in the log (M23.6) |
 | 10 | `curl -s -w ' %{http_code}\n' -H 'Content-Type: application/json' -d '"Milk"' $B/nope` | `{"error":"Malformed JSON body"} 400` (top level must be an object or array) |
 | 11 | `curl -s -w ' %{http_code}\n' -H 'Content-Type: application/json' -d '{"name":"Milk"}' $B/nope` | `{"error":"Not found: POST /api/nope"} 404` (valid body, unknown route) |
 | 12 | `python3 -c 'import json; print(json.dumps({"content": "x" * 1100000}))' > /tmp/big.json; curl -s -w ' %{http_code}\n' -H 'Content-Type: application/json' --data-binary @/tmp/big.json $B/nope` | `{"error":"Request body is too large"} 413` (D-112) |
@@ -2873,7 +2875,7 @@ After M23.4 and M23.5:
 ```bash
 L=logs/app/grocerysave-$(date -u +%F).log
 grep '"event":"request_completed"' $L | tail -3        # one debug record per request
-grep -c 'hunter2' $L                                  # 0: the body of step 9 was never logged
+grep -c 'canary-value' $L                                  # 0: the body of step 9 was never logged
 grep -c 'garbage' $L                                  # 0: Authorization headers are never logged
 grep '"event":"request_failed"' $L | tail -1          # the 500 of M23.5, with code and stack
 ```
@@ -2899,7 +2901,7 @@ the real ones (ids and tokens differ on each run).
 ### M24.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh typecheck npm run typecheck
 bash tests/run-logged.sh lint      npm run lint
 bash tests/run-logged.sh unit      npm run test:unit
@@ -2926,7 +2928,7 @@ bash tests/run-logged.sh api       npm run test:api
 - **login**: 200 with the email in any case; wrong password and unknown email give the same 401 and
   body; the password is compared exactly; the 72-byte prefix trick is refused; NFC/NFD match; a
   bad-format email or short password is 401, not 400; empty input is 400; the seeded demo user logs
-  in with `demo1234`.
+  in with `$DEMO_PASSWORD`.
 - **me / requireAuth**: `bearer` in any case; missing token is 401 with `WWW-Authenticate: Bearer`;
   12 kinds of bad token are 401 `Invalid token`; an expired token is 401 `Session expired, please
   sign in again`; a deleted user's token is 401; another app's token is refused.
@@ -2954,9 +2956,9 @@ routes left open, `/me` declared public, a separate message for unknown emails, 
 ### M24.2 Start the API with the demo users
 
 ```bash
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave
-export JWT_SECRET=manual-check-secret          # the token tool below must use the same one
-npm run db:reset                               # demo@grocerysave.test / demo1234 and the partner
+export DATABASE_URL=postgres://postgres@localhost:5432/grocerysave
+export JWT_SECRET=$(openssl rand -hex 32)          # the token tool below must use the same one
+npm run db:reset                               # demo@grocerysave.test / $DEMO_PASSWORD and the partner
 npx tsx tests/manual/api-skeleton.ts
 ```
 
@@ -2973,32 +2975,33 @@ API skeleton on http://127.0.0.1:3001/api (database grocerysave on localhost:543
 In a second terminal, with the same `JWT_SECRET`:
 
 ```bash
-export JWT_SECRET=manual-check-secret
+export JWT_SECRET=$(openssl rand -hex 32)
 B=http://127.0.0.1:3001/api; J='Content-Type: application/json'
 c() { curl -s -w ' %{http_code}\n' "$@"; }
+PW=$(openssl rand -hex 8); PW2=$(openssl rand -hex 8)   # random passwords for the new test users
 ```
 
 ### M24.3 The happy path
 
 | # | Command | Expected |
 |---|---|---|
-| 1 | `c -H "$J" -d '{"email":" DEMO@grocerysave.test ","password":"demo1234"}' $B/auth/login` | `{"token":"eyJhbGciOiJIUzI1NiIs...","user":{"id":"...","email":"demo@grocerysave.test","displayName":"Demo Shopper"}} 200` (email trimmed and case-insensitive) |
-| 2 | `T=$(curl -s -H "$J" -d '{"email":"demo@grocerysave.test","password":"demo1234"}' $B/auth/login \| node -pe 'JSON.parse(require("fs").readFileSync(0)).token'); echo ${#T}` | the token's length (about 188) |
+| 1 | `c -H "$J" -d '{"email":" DEMO@grocerysave.test ","password":"'"$DEMO_PASSWORD"'"}' $B/auth/login` | `{"token":"eyJhbGciOiJIUzI1NiIs...","user":{"id":"...","email":"demo@grocerysave.test","displayName":"Demo Shopper"}} 200` (email trimmed and case-insensitive) |
+| 2 | `T=$(curl -s -H "$J" -d '{"email":"demo@grocerysave.test","password":"'"$DEMO_PASSWORD"'"}' $B/auth/login \| node -pe 'JSON.parse(require("fs").readFileSync(0)).token'); echo ${#T}` | the token's length (about 188) |
 | 3 | `c -H "Authorization: Bearer $T" $B/auth/me` | `{"user":{"id":"...","email":"demo@grocerysave.test","displayName":"Demo Shopper"}} 200` |
 | 4 | `npx tsx tests/manual/auth-token.ts decode "$T"` | `header : {"alg":"HS256","typ":"JWT"}`, `payload: {"iat":...,"exp":...,"sub":"<the demo user's id>"}`, issue and expiry dates 7 days apart, `valid for: 7 days (604800 s)`, `server check with JWT_SECRET: {"ok":true,...}` |
-| 5 | `c -H "$J" -d '{"email":"  Ana.Silva@Example.COM ","password":"correct horse","displayName":"  Ana  "}' $B/auth/register` | `{"token":"...","user":{"id":"...","email":"ana.silva@example.com","displayName":"Ana"}} 201` |
-| 6 | `c -H "$J" -d '{"email":"ana.silva@example.com","password":"correct horse"}' $B/auth/login` | 200 with the same user |
+| 5 | `c -H "$J" -d '{"email":"  Ana.Silva@Example.COM ","password":"'"$PW"'","displayName":"  Ana  "}' $B/auth/register` | `{"token":"...","user":{"id":"...","email":"ana.silva@example.com","displayName":"Ana"}} 201` |
+| 6 | `c -H "$J" -d '{"email":"ana.silva@example.com","password":"'"$PW"'"}' $B/auth/login` | 200 with the same user |
 | 7 | `c -H "Authorization: bearer   $T" $B/auth/me` | 200 (`bearer` in lower case, extra spaces) |
 
 ### M24.4 The failures
 
 | # | Command | Expected |
 |---|---|---|
-| 8 | `c -H "$J" -d '{"email":"ANA.SILVA@example.com","password":"another one"}' $B/auth/register` | `{"error":"An account with this email already exists"} 409` (duplicate in another case) |
-| 9 | `c -H "$J" -d '{"email":"ana@example","password":"correct horse"}' $B/auth/register` | `{"error":"email: must be a valid email address"} 400` |
+| 8 | `c -H "$J" -d '{"email":"ANA.SILVA@example.com","password":"'"$PW2"'"}' $B/auth/register` | `{"error":"An account with this email already exists"} 409` (duplicate in another case) |
+| 9 | `c -H "$J" -d '{"email":"ana@example","password":"'"$PW"'"}' $B/auth/register` | `{"error":"email: must be a valid email address"} 400` |
 | 10 | `c -H "$J" -d '{"email":"bo@example.com","password":"1234567"}' $B/auth/register` | `{"error":"password: must be at least 8 characters"} 400` |
 | 11 | `c -H "$J" -d '{"email":"nope","password":"short"}' $B/auth/register` | `{"error":"email: must be a valid email address; password: must be at least 8 characters"} 400` |
-| 12 | `c -H "$J" -d '{"email":"ana.silva@example.com","password":"wrong horse"}' $B/auth/login` then `c -H "$J" -d '{"email":"nobody@example.com","password":"correct horse"}' $B/auth/login` | both `{"error":"Invalid email or password"} 401` (wrong password and unknown email look the same) |
+| 12 | `c -H "$J" -d '{"email":"ana.silva@example.com","password":"'"$PW-wrong"'"}' $B/auth/login` then `c -H "$J" -d '{"email":"nobody@example.com","password":"'"$PW"'"}' $B/auth/login` | both `{"error":"Invalid email or password"} 401` (wrong password and unknown email look the same) |
 | 13 | `curl -s -i $B/auth/me \| grep -iE '^HTTP\|^www-auth\|^\{'` | `HTTP/1.1 401 Unauthorized`, `WWW-Authenticate: Bearer`, `{"error":"Authentication required"}` (missing token) |
 | 14 | `curl -s -i -H 'Authorization: Bearer garbage' $B/auth/me \| grep -iE '^HTTP\|^www-auth\|^\{'` | `HTTP/1.1 401 Unauthorized`, `WWW-Authenticate: Bearer error="invalid_token"`, `{"error":"Invalid token"}` (garbage token) |
 | 15 | `c -H "Authorization: Basic $T" $B/auth/me` and `c -H "Authorization: $T" $B/auth/me` | both `{"error":"Invalid token"} 401` |
@@ -3031,7 +3034,7 @@ tampered      {"error":"Invalid token"} 401
 **17. A token for a user that was deleted:**
 
 ```bash
-T2=$(curl -s -H "$J" -d '{"email":"temp@example.com","password":"temporary1"}' $B/auth/register | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+T2=$(curl -s -H "$J" -d '{"email":"temp@example.com","password":"'"$PW2"'"}' $B/auth/register | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
 c -H "Authorization: Bearer $T2" $B/auth/me
 psql "$DATABASE_URL" -qc "DELETE FROM users WHERE email = 'temp@example.com'"
 c -H "Authorization: Bearer $T2" $B/auth/me
@@ -3046,7 +3049,7 @@ what makes it fail.
 ```bash
 L=logs/app/grocerysave-$(date -u +%F).log
 grep -o '"event":"\(login_failed\|login_succeeded\|user_registered\|registration_refused\|auth_rejected\)"[^}]*' $L | tail -15
-grep -c 'correct horse\|demo1234\|wrong horse' $L    # 0: no password
+grep -cF -e "$PW" -e "$DEMO_PASSWORD" $L          # 0: no password
 grep -ci 'ana.silva\|nobody@\|demo@' $L              # 0: no email
 grep -c -F "${T:20:40}" $L                          # 0: no token
 ```
@@ -3071,7 +3074,7 @@ npx vite --port 5173          # a third terminal; then open http://localhost:517
 | Step | Expected |
 |---|---|
 | Sign in as `demo@grocerysave.test` with a wrong password | the form shows `Invalid email or password` |
-| Sign in with `demo1234` | you land on `/lists` and the navbar shows `Demo Shopper` |
+| Sign in with `$DEMO_PASSWORD` | you land on `/lists` and the navbar shows `Demo Shopper` |
 | Reload the page | still signed in (the stored token is checked with `GET /api/auth/me`) |
 | In the browser console: `localStorage.setItem('grocerysave.token', 'garbage')`, then reload | you are sent to `/login`, and the stored token is gone |
 | Register `DEMO@grocerysave.test` (capitals) with any 8-character password | the form shows `An account with this email already exists` |
@@ -3089,7 +3092,8 @@ Start the two servers first, as above, with `JWT_SECRET` set and a freshly reset
 
 - **Open** (DECISIONS): D-119, whether internationalised emails (`josé@example.com`) must be accepted;
   D-120, the 72-byte maximum, which is not in the spec; D-122, whether the server should warn or
-  refuse to start when `JWT_SECRET` is unset (it falls back to `dev-secret-change-me`).
+  refuse to start when `JWT_SECRET` is unset (it then fell back to a built-in development secret; since D-280
+  it refuses).
 - No rate limiting or lockout on login (D-121), and no token revocation (D-122).
 - The timing of a failed login for an unknown email versus a wrong password is evened out with a dummy
   bcrypt comparison, but not measured (a timing test would be flaky).
@@ -3106,7 +3110,7 @@ below was run in this iteration; the outputs are the real ones (ids and times di
 ### M25.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh unit npm run test:unit
 bash tests/run-logged.sh api  npm run test:api
 ```
@@ -3165,8 +3169,8 @@ script is interrupted (Ctrl+C, hangup), its trap puts back the file it had mutat
 ### M25.2 Start the API and sign in as the two demo users
 
 ```bash
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave
-export JWT_SECRET=manual-check-secret
+export DATABASE_URL=postgres://postgres@localhost:5432/grocerysave
+export JWT_SECRET=$(openssl rand -hex 32)
 npm run db:reset
 npx tsx tests/manual/api-skeleton.ts
 ```
@@ -3176,7 +3180,7 @@ The route table now lists `GET /api/lists`, `POST /api/lists`, `GET /api/lists/:
 
 ```bash
 B=http://127.0.0.1:3001/api; J='Content-Type: application/json'; c() { curl -s -w ' %{http_code}\n' "$@"; }
-tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"demo1234\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
+tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"$DEMO_PASSWORD\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
 TD=$(tok demo@grocerysave.test); TP=$(tok partner@grocerysave.test)
 summary() { node -e 'const d=JSON.parse(require("fs").readFileSync(0)); const ls=Array.isArray(d)?d:[d]; for (const l of ls) console.log(`${l.name} | ${l.items.length} items | shared: ${l.householdId?"yes":"no"} | updatedAt ${l.updatedAt}`); if(!ls.length) console.log("[]")'; }
 W=$(curl -s -H "Authorization: Bearer $TD" $B/lists | node -pe 'JSON.parse(require("fs").readFileSync(0)).find(l=>l.name==="Weekly basics").id')
@@ -3250,7 +3254,7 @@ the outputs are the real ones.
 ### M26.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh unit npm run test:unit
 bash tests/run-logged.sh api  npm run test:api
 ```
@@ -3309,10 +3313,10 @@ table now also lists `POST /api/lists/:id/items`, `PATCH /api/lists/:id/items/:i
 `DELETE /api/lists/:id/items/:itemId`, all `signed-in`. In a second terminal:
 
 ```bash
-export JWT_SECRET=manual-check-secret
+export JWT_SECRET=$(openssl rand -hex 32)
 B=http://127.0.0.1:3001/api; J='Content-Type: application/json'
 c() { curl -s -w ' %{http_code}' "$@" | node tests/manual/summarize.mjs; }
-tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"demo1234\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
+tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"$DEMO_PASSWORD\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
 TD=$(tok demo@grocerysave.test); TP=$(tok partner@grocerysave.test); A="Authorization: Bearer $TD"
 L=$(curl -s -H "$A" -H "$J" -d '{"name":"Items demo"}' $B/lists | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
 ```
@@ -3407,7 +3411,7 @@ real ones.
 ### M27.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh unit npm run test:unit
 bash tests/run-logged.sh web  npm run test:web
 bash tests/run-logged.sh api  npm run test:api
@@ -3475,10 +3479,10 @@ table now also lists `POST /api/lists/:id/items/bulk` and `POST /api/lists/:id/i
 terminal, from the repository root:
 
 ```bash
-export JWT_SECRET=manual-check-secret
+export JWT_SECRET=$(openssl rand -hex 32)
 B=http://127.0.0.1:3001/api; J='Content-Type: application/json'
 c() { curl -s -w ' %{http_code}' "$@" | node tests/manual/summarize.mjs; }
-tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"demo1234\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
+tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"$DEMO_PASSWORD\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
 TD=$(tok demo@grocerysave.test); TP=$(tok partner@grocerysave.test); A="Authorization: Bearer $TD"
 L=$(curl -s -H "$A" -H "$J" -d '{"name":"Import demo"}' $B/lists | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
 # imp <format> <content>: sends an import and prints "matched N of M" and one line per item
@@ -3586,7 +3590,7 @@ output of this iteration is in `logs/tests/` (names below).
 ### M28.1 The evidence report: two users, every route
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 LOG_LEVEL=silent bash tests/run-logged.sh security-check npx tsx tests/manual/security-check.ts
 ```
 
@@ -3607,7 +3611,7 @@ hash or the word "password".
 | alice@example.com | Alice | `$2a$10$muGgwUkU2hBnyzwzAVsau.U5xH0xrSu7JRQwDDvgf8osD3vhK773.` | 60 |
 | bob@example.com | Bob | `$2a$10$RGDT6yE3IK7lU2BrmMr0YOouHdNCzJn2/aVvlj3UAfFY4cI2UCkoO` | 60 |
 
-Both users have the same password (`Correct horse 42`), and the hashes differ (each has its own salt).
+Both users have the same random password, and the hashes differ (each has its own salt).
 `$2a$` is bcrypt, `10` the cost, then 22 characters of salt and 31 of hash. The checks confirm
 that `bcrypt.compare(password, hash)` is true, that no hash contains the password, and that
 `password_hash` is the only column about the password.
@@ -3657,7 +3661,7 @@ no request answered 500.
 ### M28.2 Postgres's own log: input arrives as parameters, never as SQL
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh sql-injection-evidence bash tests/manual/sql-injection-evidence.sh   # [postgres log file]
 ```
 
@@ -3703,7 +3707,7 @@ text of any statement.` (`logs/tests/20261117T015301Z-sql-audit.log`). The unit 
 
 | # | Finding | Before (real) | After |
 |---|---|---|---|
-| F1 (D-150) | API answers without cache and sniffing directives | `curl -s -D - -o /dev/null -H 'Content-Type: application/json' -d '{"email":"demo@grocerysave.test","password":"demo1234"}' $B/auth/login`: `Content-Type`, `Content-Length`, `ETag`, `Date`, ... and no `Cache-Control` | `cache-control: no-store` and `x-content-type-options: nosniff` on every `/api` answer (report part 1) |
+| F1 (D-150) | API answers without cache and sniffing directives | `curl -s -D - -o /dev/null -H 'Content-Type: application/json' -d '{"email":"demo@grocerysave.test","password":"'"$DEMO_PASSWORD"'"}' $B/auth/login`: `Content-Type`, `Content-Length`, `ETag`, `Date`, ... and no `Cache-Control` | `cache-control: no-store` and `x-content-type-options: nosniff` on every `/api` answer (report part 1) |
 | F2 (D-151) | `OPTIONS` answered 200 without a token | `curl -s -i -X OPTIONS $B/lists/3f0c6a9e-2b1d-4c8e-9a7f-1e2d3c4b5a69`: `HTTP/1.1 200 OK`, `Allow: GET,HEAD,PATCH,DELETE`, `Content-Type: text/html`, body `GET,HEAD,PATCH,DELETE` | `404 {"error":"Not found: OPTIONS /api/lists/3f0c6a9e-..."}`, with or without a token |
 | F3 (D-152) | A NUL byte in the login email reached Postgres | `curl ... -d '{"email":"demo\u0000@grocerysave.test","password":"x"}' $B/auth/login`: `{"error":"Invalid input"} 400`, and `WARN app.http database_input_rejected: ... (22021)` | `{"error":"Invalid email or password"} 401`, no query, no warning |
 | H1 (D-153) | `updateItem` relied on zod to keep unknown keys out of its `SET` list | (safe only by that) | an unknown key throws before any SQL is sent (unit test) |
@@ -3746,7 +3750,7 @@ run in this iteration; the outputs are the real ones.
 ### M29.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh api npm run test:api
 bash tests/run-logged.sh unit npm run test:unit
 ```
@@ -3783,9 +3787,9 @@ anything above the maximum), so that dead check was removed.
 Start the API as in M24.2, then in a second terminal:
 
 ```bash
-export JWT_SECRET=manual-check-secret
+export JWT_SECRET=$(openssl rand -hex 32)
 B=http://127.0.0.1:3001/api; J='Content-Type: application/json'
-TD=$(curl -s -H "$J" -d '{"email":"demo@grocerysave.test","password":"demo1234"}' $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'); A="Authorization: Bearer $TD"
+TD=$(curl -s -H "$J" -d '{"email":"demo@grocerysave.test","password":"'"$DEMO_PASSWORD"'"}' $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'); A="Authorization: Bearer $TD"
 L=$(curl -s -H "$A" -H "$J" -d '{"name":"Extremes"}' $B/lists | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
 count() { curl -s -H "$A" $B/lists/$L | node -pe 'JSON.parse(require("fs").readFileSync(0)).items.length'; }
 c() { curl -s -w ' %{http_code}\n' "$@" | cut -c1-160; }
@@ -3831,7 +3835,7 @@ Since D-157 this parsing runs before any database connection or lock is taken.
 ### M29.4 The SQL statements of `GET /api/lists`
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh query-count npx tsx tests/manual/query-count.ts     # [postgres log file]
 ```
 
@@ -3873,7 +3877,7 @@ lists) in the test suite.
 ### M30.1 The four checks
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh typecheck npm run typecheck
 bash tests/run-logged.sh lint      npm run lint
 bash tests/run-logged.sh unit      npm run test:unit
@@ -3928,7 +3932,7 @@ corrected below.
 ### M31.1 The automated tests (run them first once `node_modules` is in place)
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh typecheck npm run typecheck
 bash tests/run-logged.sh lint      npm run lint
 bash tests/run-logged.sh unit      npm run test:unit
@@ -3995,7 +3999,7 @@ You can run the SQL check yourself. It needs only `psql`, `npx tsx` and a test d
 **empties the users table** of that database:
 
 ```bash
-TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test bash tests/manual/preferences-sql-check.sh
+TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test bash tests/manual/preferences-sql-check.sh
 ```
 
 Expected (lines from this iteration's log; the times differ):
@@ -4041,9 +4045,9 @@ The route table it prints now ends with:
 In a second terminal:
 
 ```bash
-export JWT_SECRET=manual-check-secret
+export JWT_SECRET=$(openssl rand -hex 32)
 B=http://127.0.0.1:3001/api; J='Content-Type: application/json'
-tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"demo1234\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
+tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"$DEMO_PASSWORD\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
 TD=$(tok demo@grocerysave.test); TP=$(tok partner@grocerysave.test)
 g() { curl -s -w ' %{http_code}\n' -H "Authorization: Bearer $1" $B/preferences; }                       # g <token>
 p() { curl -s -w ' %{http_code}\n' -X PUT -H "Authorization: Bearer $1" -H "$J" -d "$2" $B/preferences; }   # p <token> '<json>'
@@ -4159,7 +4163,7 @@ are the real ones, from iteration 11.
 ### M32.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh unit npm run test:unit
 bash tests/run-logged.sh api  npm run test:api
 bash tests/run-logged.sh comparison-mutations node tests/manual/comparison-mutations.mjs   # about 4 minutes
@@ -4210,15 +4214,15 @@ her own: `All checks passed.` (`logs/tests/20261117T134641Z-security-check.log`)
 
 ### M32.2 Start the API and the helpers
 
-As in M24.2 (`npm run db:reset`, `export JWT_SECRET=manual-check-secret`,
+As in M24.2 (`npm run db:reset`, `export JWT_SECRET=$(openssl rand -hex 32)`,
 `npx tsx tests/manual/api-skeleton.ts`; its route table now lists `GET /api/lists/:id/comparison`).
 Start from a freshly reset database: step 8 adds a price. In a second terminal, from the repository
 root, with `DATABASE_URL` set:
 
 ```bash
-export JWT_SECRET=manual-check-secret
+export JWT_SECRET=$(openssl rand -hex 32)
 B=http://127.0.0.1:3001/api; J='Content-Type: application/json'
-tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"demo1234\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
+tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"$DEMO_PASSWORD\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
 TD=$(tok demo@grocerysave.test); TP=$(tok partner@grocerysave.test)
 listid() { curl -s -H "Authorization: Bearer $TD" $B/lists | node -pe "JSON.parse(require('fs').readFileSync(0)).find((l) => l.name === '$1').id"; }
 W=$(listid 'Weekly basics'); P=$(listid 'Party supplies')
@@ -4362,7 +4366,7 @@ was run in this iteration; the outputs are the real ones.
 ### M33.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh unit npm run test:unit
 bash tests/run-logged.sh api  npm run test:api
 bash tests/run-logged.sh optimization-mutations node tests/manual/optimization-mutations.mjs   # about 2 minutes
@@ -4410,9 +4414,9 @@ As in M32.2 (`npm run db:reset` first; `npx tsx tests/manual/api-skeleton.ts`, w
 now lists `GET /api/lists/:id/optimization`). In a second terminal:
 
 ```bash
-export JWT_SECRET=manual-check-secret
+export JWT_SECRET=$(openssl rand -hex 32)
 B=http://127.0.0.1:3001/api; J='Content-Type: application/json'
-tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"demo1234\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
+tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"$DEMO_PASSWORD\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
 TD=$(tok demo@grocerysave.test); TP=$(tok partner@grocerysave.test)
 W=$(curl -s -H "Authorization: Bearer $TD" $B/lists | node -pe "JSON.parse(require('fs').readFileSync(0)).find((l) => l.name === 'Weekly basics').id")
 # opt <token> <list id> [query]: the answer summarised (tests/manual/plan-view.mjs)
@@ -4581,7 +4585,7 @@ real ones.
 ### M34.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh unit npm run test:unit
 bash tests/run-logged.sh api  npm run test:api
 bash tests/run-logged.sh routePlans-mutations node tests/manual/routePlans-mutations.mjs   # about 2 minutes
@@ -4629,9 +4633,9 @@ lists `POST /api/routes/optimize`). `GET /api/stores` is not built yet, so the s
 database. In a second terminal, with `DATABASE_URL` set:
 
 ```bash
-export JWT_SECRET=manual-check-secret
+export JWT_SECRET=$(openssl rand -hex 32)
 B=http://127.0.0.1:3001/api; J='Content-Type: application/json'
-tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"demo1234\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
+tok() { curl -s -H "$J" -d "{\"email\":\"$1\",\"password\":\"$DEMO_PASSWORD\"}" $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'; }
 TD=$(tok demo@grocerysave.test); TP=$(tok partner@grocerysave.test)
 sid() { psql "$DATABASE_URL" -XAtc "SELECT id FROM stores WHERE chain_id = '$1'"; }
 FM=$(sid freshmart); SR=$(sid sunrise); HV=$(sid harvest)
@@ -4763,7 +4767,7 @@ outputs are the real ones.
 ### M35.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh unit npm run test:unit
 bash tests/run-logged.sh api  npm run test:api
 bash tests/run-logged.sh catalog-mutations node tests/manual/catalog-mutations.mjs   # about 2 minutes
@@ -4811,9 +4815,9 @@ Start the API as in M24.2 (`npm run db:reset`; `npx tsx tests/manual/api-skeleto
 table now lists the four catalog routes). In a second terminal:
 
 ```bash
-export JWT_SECRET=manual-check-secret
+export JWT_SECRET=$(openssl rand -hex 32)
 B=http://127.0.0.1:3001/api; J='Content-Type: application/json'
-TD=$(curl -s -H "$J" -d '{"email":"demo@grocerysave.test","password":"demo1234"}' $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'); A="Authorization: Bearer $TD"
+TD=$(curl -s -H "$J" -d '{"email":"demo@grocerysave.test","password":"'"$DEMO_PASSWORD"'"}' $B/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token'); A="Authorization: Bearer $TD"
 # names <query string>: the product names a search returns, with the status
 names() { curl -s -w ' %{http_code}' -H "$A" "$B/products$1" | node -e 'const t=require("fs").readFileSync(0,"utf8"); const m=/ (\d{3})$/.exec(t); const b=JSON.parse(t.slice(0,m.index)); console.log(Array.isArray(b) ? `${b.length}: ${b.map(p=>p.name).join(" | ")}  ${m[1]}` : `${JSON.stringify(b)}  ${m[1]}`)'; }
 ```
@@ -4943,7 +4947,7 @@ real ones. List sharing followed in iteration 15 (M37).
 ### M36.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh unit npm run test:unit
 bash tests/run-logged.sh api  npm run test:api
 bash tests/run-logged.sh households-mutations node tests/manual/households-mutations.mjs   # about 3 minutes
@@ -5106,7 +5110,7 @@ below was run in this iteration; the outputs are the real ones.
 ### M37.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh unit npm run test:unit
 bash tests/run-logged.sh api  npm run test:api
 bash tests/run-logged.sh sharing-mutations node tests/manual/sharing-mutations.mjs   # about 4 minutes
@@ -5291,7 +5295,7 @@ runs it by hand. Everything below was run in this iteration; the outputs are the
 ### M38.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh unit npm run test:unit
 bash tests/run-logged.sh api  npm run test:api
 bash tests/run-logged.sh deals-mutations node tests/manual/deals-mutations.mjs   # about 3 minutes
@@ -5464,7 +5468,7 @@ below was run in this iteration; the outputs are the real ones.
 ### M39.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh unit npm run test:unit
 bash tests/run-logged.sh api  npm run test:api
 bash tests/run-logged.sh notifications-mutations node tests/manual/notifications-mutations.mjs   # about 3 minutes
@@ -5503,7 +5507,7 @@ The API reads the feeds from a copy of `data/`, so that a new weekly feed can be
 changing `data/`:
 
 ```bash
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave JWT_SECRET=manual-check-secret GS_DATA=/tmp/gs-data
+export DATABASE_URL=postgres://postgres@localhost:5432/grocerysave JWT_SECRET=$(openssl rand -hex 32) GS_DATA=/tmp/gs-data
 rm -rf $GS_DATA && cp -r data $GS_DATA && npm run db:reset
 DATA_DIR=$GS_DATA npx tsx tests/manual/api-skeleton.ts          # then, in a second terminal with the same three variables:
 bash logs/tests/m39-steps.sh
@@ -5628,7 +5632,7 @@ Everything below was run in this iteration; the outputs are the real ones.
 ### M40.1 The automated tests
 
 ```bash
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh unit npm run test:unit
 bash tests/run-logged.sh api  npm run test:api
 bash tests/run-logged.sh server-mutations node tests/manual/server-mutations.mjs   # about 8 minutes
@@ -5794,8 +5798,8 @@ wrapper only. The `start` script now `exec`s `tsx` (D-226), and the second run a
 To try it by hand instead:
 
 ```bash
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_fresh JWT_SECRET=manual-check-secret
-npm run build && npm start        # then open http://localhost:3001, sign in as demo@grocerysave.test / demo1234
+export DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_fresh JWT_SECRET=$(openssl rand -hex 32)
+npm run build && npm start        # then open http://localhost:3001, sign in as demo@grocerysave.test / $DEMO_PASSWORD
 kill -TERM <pid of npm start>     # or Ctrl+C: "shutdown_completed", exit 0
 ```
 
@@ -5819,7 +5823,7 @@ The whole suite from an **empty** test database, twice in a row, plus the static
 
 ```bash
 psql -h localhost -U postgres -c 'DROP DATABASE IF EXISTS grocerysave_test' -c 'CREATE DATABASE grocerysave_test'
-export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave_test
+export TEST_DATABASE_URL=postgres://postgres@localhost:5432/grocerysave_test
 bash tests/run-logged.sh final-typecheck npm run typecheck
 bash tests/run-logged.sh final-lint      npm run lint
 bash tests/run-logged.sh final-test-1    npm test
@@ -6128,11 +6132,11 @@ What to check in it:
 Postgres running with the demo data (`npm run db:reset`), then:
 
 ```bash
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave
+export DATABASE_URL=postgres://postgres@localhost:5432/grocerysave
 PRICE_SYNC_INTERVAL_MINUTES=0 npm start &      # wait for the start line
 B=http://localhost:3001/api
 T=$(curl -s -X POST $B/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"demo@grocerysave.test","password":"demo1234"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+  -d '{"email":"demo@grocerysave.test","password":"'"$DEMO_PASSWORD"'"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
 L=$(curl -s -H "Authorization: Bearer $T" $B/lists | node -pe 'JSON.parse(require("fs").readFileSync(0)).find(l => l.name === "Weekly basics").id')
 curl -s -H "Authorization: Bearer $T" $B/lists/$L/comparison | npx tsx tests/manual/export-csv.ts -
 kill %1
@@ -6414,11 +6418,11 @@ lines; minimum widths were added to the Item and store columns, and the second l
 The comparison page now renders (the price history panel does not open yet, D-243):
 
 ```bash
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave
+export DATABASE_URL=postgres://postgres@localhost:5432/grocerysave
 npm run build && PRICE_SYNC_INTERVAL_MINUTES=0 npm start
 ```
 
-Open <http://localhost:3001>, sign in as `demo@grocerysave.test` / `demo1234`, go to **Compare** and pick
+Open <http://localhost:3001>, sign in as `demo@grocerysave.test` / `$DEMO_PASSWORD`, go to **Compare** and pick
 **Weekly basics (16 items)**. Expected:
 
 1. Summary: `$134.61` / `Sunrise Market Harbor View`, `$115.56`, `$28.53` / `19.80% below the average
@@ -6495,11 +6499,11 @@ Expected: **1 suite, 51 tests passed**, no `console.error`. Then the test-file t
 ### M47.2 With the mouse, on the real page
 
 ```bash
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave
+export DATABASE_URL=postgres://postgres@localhost:5432/grocerysave
 npm run build && PRICE_SYNC_INTERVAL_MINUTES=0 npm start
 ```
 
-Open <http://localhost:3001>, sign in as `demo@grocerysave.test` / `demo1234`, **Compare**, list **Weekly
+Open <http://localhost:3001>, sign in as `demo@grocerysave.test` / `$DEMO_PASSWORD`, **Compare**, list **Weekly
 basics (16 items)**. Then:
 
 1. Click **Milk** in the Item column. A panel **Weekly prices: Whole Milk 1 gal** opens below the matrix
@@ -6638,11 +6642,11 @@ network). The comparison page is its own chunk, `dist/assets/ComparisonPage-<has
 ### M48.3 The real page, and the other pages
 
 ```bash
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/grocerysave
+export DATABASE_URL=postgres://postgres@localhost:5432/grocerysave
 npm run build && PRICE_SYNC_INTERVAL_MINUTES=0 npm start
 ```
 
-Open <http://localhost:3001>, sign in as `demo@grocerysave.test` / `demo1234`, then:
+Open <http://localhost:3001>, sign in as `demo@grocerysave.test` / `$DEMO_PASSWORD`, then:
 
 1. **Compare**, list **Weekly basics (16 items)**: the summary `$134.61` / `Sunrise Market Harbor View`,
    `$115.56`, `$28.53` / `19.80% below the average store ($144.09).`, `8`; the legend; the matrix with
@@ -7492,7 +7496,7 @@ V="travelCostPerKm: '0.35', lat: '', lng: ''"; npx tsx tests/manual/try.ts \
 
 `/settings` no longer stops on "Something went wrong". With the server running (`npm run build`,
 `npm start` with `DATABASE_URL`, `JWT_SECRET` and `PRICE_SYNC_INTERVAL_MINUTES=0`), by hand: sign in as
-`demo@grocerysave.test` / `demo1234`, open **Settings**, and in **Trip settings**:
+`demo@grocerysave.test` / `$DEMO_PASSWORD`, open **Settings**, and in **Trip settings**:
 
 | # | Do | Expected |
 |---|---|---|
@@ -7527,7 +7531,7 @@ see the raw value and what four time zones make of it:
 
 ```bash
 TOKEN=$(curl -s -X POST localhost:3001/api/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"demo@grocerysave.test","password":"demo1234"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+  -d '{"email":"demo@grocerysave.test","password":"'"$DEMO_PASSWORD"'"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
 AT=$(curl -s localhost:3001/api/lists -H "Authorization: Bearer $TOKEN" | node -pe 'JSON.parse(require("fs").readFileSync(0))[0].updatedAt')
 echo "$AT"
 for tz in America/Los_Angeles Asia/Kolkata; do TZ=$tz npx tsx tests/manual/try.ts "lists.formatDate('$AT')"; done
@@ -7586,7 +7590,7 @@ What the 35 cover, in the groups asked for:
 
 ### M57.2 The real page
 
-With the server running (M56.3), sign in as `demo@grocerysave.test` / `demo1234` and open **Deals**.
+With the server running (M56.3), sign in as `demo@grocerysave.test` / `$DEMO_PASSWORD` and open **Deals**.
 
 | # | Look at | Expected |
 |---|---|---|
@@ -7690,7 +7694,7 @@ without type checks, D-238). Any React warning fails the test that caused it.
 
 ### M58.2 The real page
 
-With the server running (M56.3). Sign in as `demo@grocerysave.test` / `demo1234`; **Lists** opens `/lists`.
+With the server running (M56.3). Sign in as `demo@grocerysave.test` / `$DEMO_PASSWORD`; **Lists** opens `/lists`.
 
 | # | Do / look at | Expected |
 |---|---|---|
@@ -7700,7 +7704,7 @@ With the server running (M56.3). Sign in as `demo@grocerysave.test` / `demo1234`
 | 4 | **Cancel** | back to the single **Delete** |
 | 5 | **Delete**, then the red **Delete** | a toast `"<name>" was removed.`; the card disappears; reload: still gone |
 | 6 | With the keyboard: Tab to **Delete** of a card, Enter, Enter | after the first Enter the focus ring is on **Cancel**; the second Enter cancels and the focus is back on **Delete**; nothing deleted |
-| 7 | Sign out; sign in as `partner@grocerysave.test` / `demo1234` | one card, **Party supplies**, shared with Demo household, with **no Delete** (the partner does not own it) |
+| 7 | Sign out; sign in as `partner@grocerysave.test` / `$DEMO_PASSWORD` | one card, **Party supplies**, shared with Demo household, with **no Delete** (the partner does not own it) |
 | 8 | A phone-sized window (390 px) | the cards stack; the page does not scroll sideways; in confirmation mode the prompt and both buttons fit on the card |
 
 Checked in headless Chromium (global Playwright) with `node logs/tests/ui/lists-check.cjs` (git-ignored; it creates

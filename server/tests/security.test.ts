@@ -10,9 +10,10 @@ import { seedCatalog } from '../src/db/seed';
 import { silentLogger } from '../src/logger';
 import { signToken } from '../src/services/tokens';
 import { resetDatabase, testPool } from './helpers/db';
+import { testSecret } from '../../tests/fixtures/credentials';
 
 jest.setTimeout(60000);
-const SECRET = 'security-test-secret';
+const SECRET = testSecret();
 
 let pool: Pool;
 beforeAll(async () => {

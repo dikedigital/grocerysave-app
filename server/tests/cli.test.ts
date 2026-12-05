@@ -97,6 +97,13 @@ describe('cli.ts <migrate|seed|reset|sync> (TECH_SPEC 4.3)', () => {
     expect(Date.now() - started).toBeLessThan(30000);
   });
 
+  it('without DATABASE_URL: says so on stderr, exit 1, before connecting (no built-in URL, D-280)', () => {
+    const result = cli(['migrate'], { DATABASE_URL: '' });
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe('db migrate cannot start: DATABASE_URL is not set. Copy .env.example to .env, fill in the value, and export it before starting (README, "Quick start").\n');
+  });
+
   it('writes execution logs: cli_started and cli_finished (info), cli_failed (error)', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-cli-logs-'));
     try {
@@ -110,7 +117,7 @@ describe('cli.ts <migrate|seed|reset|sync> (TECH_SPEC 4.3)', () => {
         ['info', 'cli_started', 'sync'],
         ['error', 'cli_failed', 'sync'],
       ]);
-      expect(records.every((record) => !JSON.stringify(record).includes('postgres:postgres@'))).toBe(true); // no credentials in logs
+      expect(records.every((record) => !/\/\/[^/@\s]+:[^/@\s]+@/.test(JSON.stringify(record)))).toBe(true); // no user:password@ in logs
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -10,10 +10,11 @@ import { seedCatalog } from '../src/db/seed';
 import { createLogger, memorySink, silentLogger } from '../src/logger';
 import { signToken } from '../src/services/tokens';
 import { count, resetDatabase, testPool } from './helpers/db';
+import { testSecret } from '../../tests/fixtures/credentials';
 
 jest.setTimeout(60000);
 
-const SECRET = 'items-test-secret';
+const SECRET = testSecret();
 const UNKNOWN = '3f0c6a9e-2b1d-4c8e-9a7f-1e2d3c4b5a69';
 
 let pool: Pool;

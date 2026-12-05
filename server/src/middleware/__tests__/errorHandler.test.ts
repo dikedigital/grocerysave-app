@@ -57,7 +57,7 @@ describe('classifyError', () => {
 
   it('body-parser errors: malformed JSON 400, too large 413, fixed messages', () => {
     // The parse error's own message quotes the body (V8: `Unexpected token ... "{'password'..."`), so it is not sent.
-    expect(classifyError(bodyError('entity.parse.failed', 400, `Unexpected token ''', "{'password': 'hunter2'}" is not valid JSON`))).toEqual({
+    expect(classifyError(bodyError('entity.parse.failed', 400, `Unexpected token ''', "{'password': 'canary-value'}" is not valid JSON`))).toEqual({
       status: 400,
       message: MALFORMED_JSON_MESSAGE,
       kind: 'body',

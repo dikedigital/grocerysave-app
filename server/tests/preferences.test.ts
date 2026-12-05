@@ -13,10 +13,11 @@ import { DEMO_EMAIL, PARTNER_EMAIL, seedCatalog, seedDemo } from '../src/db/seed
 import { createLogger, memorySink, silentLogger } from '../src/logger';
 import { signToken } from '../src/services/tokens';
 import { count, resetDatabase, testPool } from './helpers/db';
+import { testSecret } from '../../tests/fixtures/credentials';
 
 jest.setTimeout(60000);
 
-const SECRET = 'preferences-test-secret';
+const SECRET = testSecret();
 const PATH = '/api/preferences';
 
 /** TECH_SPEC 6.3, written out on purpose (not imported from the code under test). */

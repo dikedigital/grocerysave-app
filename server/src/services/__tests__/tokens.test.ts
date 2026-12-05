@@ -1,7 +1,8 @@
 import jwt from 'jsonwebtoken';
 import { TOKEN_TTL_SECONDS, signToken, verifyToken } from '../tokens';
+import { testSecret } from '../../../../tests/fixtures/credentials';
 
-const SECRET = 'unit-test-secret';
+const SECRET = testSecret();
 const USER = '3f0c6a9e-2b1d-4c8e-9a7f-1e2d3c4b5a69';
 const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
@@ -40,7 +41,7 @@ describe('verifyToken', () => {
   });
 
   it.each([
-    ['another secret', () => signToken(USER, 'other-secret')],
+    ['another secret', () => signToken(USER, testSecret())],
     ['alg none', () => `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ sub: USER, exp: now() + 60 })}.`],
     ['HS512 with the right secret', () => jwt.sign({}, SECRET, { algorithm: 'HS512', subject: USER, expiresIn: 60 })],
     ['no expiry', () => jwt.sign({ sub: USER }, SECRET, { algorithm: 'HS256' })],

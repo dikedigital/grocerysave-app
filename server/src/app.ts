@@ -1,6 +1,6 @@
 import express from 'express';
 import type { Pool } from 'pg';
-import { config, DEFAULT_JWT_SECRET } from './config';
+import { config } from './config';
 import { createSharedSync, type SharedSync } from './jobs/sharedSync';
 import type { AppDeps } from './deps';
 import { logger as rootLogger, type Logger } from './logger';
@@ -59,10 +59,9 @@ const httpLogger = rootLogger.child('http');
 export function createApp(pool: Pool, options: CreateAppOptions = {}): express.Express {
   const log = options.logger ?? httpLogger;
   const jwtSecret = options.jwtSecret ?? config.jwtSecret;
-  if (typeof jwtSecret !== 'string' || jwtSecret === '') throw new Error('createApp: the JWT secret must be a non-empty string');
-  if (jwtSecret === DEFAULT_JWT_SECRET) {
-    // Product owner, API iteration 3: warn, do not refuse to start (D-122).
-    log.warn('jwt_secret_default', 'JWT_SECRET is not set: login tokens are signed with the built-in development secret. Set JWT_SECRET outside development.');
+  // No built-in secret (D-280, which replaces D-122's warning): an unset JWT_SECRET is refused.
+  if (typeof jwtSecret !== 'string' || jwtSecret === '') {
+    throw new Error('createApp: the JWT secret must be a non-empty string (set JWT_SECRET)');
   }
   const dataDir = options.dataDir ?? config.dataDir;
   const deps: AppDeps = { pool, logger: log, jwtSecret, dataDir, sharedSync: options.sharedSync ?? createSharedSync(pool, { dataDir }) };
