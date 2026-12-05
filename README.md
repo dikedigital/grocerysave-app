@@ -61,28 +61,67 @@ real mistakes.
 `bash vm-selftest.sh` checks a fresh machine before work starts: Node version, native binaries,
 type check, lint, build and the two Postgres databases. It needs no network.
 
-## Roadmap: purchase optimisation at scale
+## Roadmap: exact store selection and routing at city scale
 
-The current optimiser is exact but visits every subset of stores: 2^n subsets for n stores. That
-is instant for 8 stores and about a minute for 24. The next milestone is an exact branch-and-bound
-optimiser (`optimizePurchaseLarge`) for city-sized store lists. Choosing which stores to buy from
-and routing between them combines store selection with a travelling-salesman route, which is
-NP-hard in general.
+The current optimiser (`optimizePurchase`) is exact but visits every subset of stores: 2^n subsets
+for n stores. It suits the 8 stores in `data/`, and on this project's generated city-like inputs it
+takes about 0.4 s at 16 stores and 30 lines, 2 s at 16 stores and 150 lines, and about a minute at
+24 stores. The next work is `optimizePurchaseLarge`, an exact branch-and-bound solver that picks the
+stores and plans the route together for up to 40 stores and 150 list lines, with store opening
+hours and a trip time limit. It combines store selection with a travelling-salesman route, which is
+NP-hard in general. All prices come from the mocked CSV feeds; no real supermarket data is used.
 
-Success targets, each checked by automated tests:
+### The hard part
 
-- **Exact equivalence**: on every input, the result is deeply equal to the exhaustive optimiser's.
-  That includes the best plan for every store count, every tie-break, the route and the rounded
-  costs.
-- **Speed with travel**: three generated 24-store, 30-line instances (stores within about 9 km of
-  home, `travelCostPerKm` 0.5, `maxStores` 24) finish in under 4 seconds in total.
-- **Speed without a home**: the same three instances finish in under 1.5 seconds in total.
-- **No fallback**: a 20-store instance finishes in under 1.5 seconds; exhaustive search takes about
-  3 seconds there.
-- Deterministic and pure: no randomness, no clock, no state between calls, no mutated arguments.
+- **A tight travelling-salesman lower bound and safe pruning**, so that the search stays exact and
+  still finishes in time. A bound must cover the shortest round trip through the stores a branch
+  must include: adding stores can only lengthen that trip. The route of a particular set of stores
+  is not such a bound, because `planRoute` is exact only up to 8 stops and uses nearest neighbour
+  plus 2-opt beyond that (TECH_SPEC 5.5).
+- **Non-linear pricing once promotions arrive.** With multi-buys, coupons and minimum spends, a
+  line no longer simply goes to its cheapest store in the chosen set, so assigning lines to stores
+  becomes a search of its own.
 
-Also planned: live list updates over server-sent events (replacing polling), pack sizes and unit
-prices, price targets and alerts, cheaper substitutes, and trip spending with budgets.
+### What "exact" means
+
+`optimizePurchaseLarge` returns a result deeply equal to the exhaustive optimiser's on the same
+input, using the same `planRoute`. That covers the best plan for every store count, the route and
+the rounded costs. Equal plans are ordered by the rule of TECH_SPEC 5.4: fewest unavailable lines,
+then lowest grand total in cents, then fewest stores, then the earliest stores in input order; a
+line goes to the earlier of two stores at the same price. That rule is extended before opening
+hours and promotions add new kinds of ties, for example which store gets a multi-buy, or which of
+two routes that both fit the opening hours.
+
+### Milestones
+
+1. **Branch and bound** with a travelling-salesman lower bound, checked against the exhaustive
+   optimiser.
+2. **Pruning, opening hours and the trip time limit**, with benchmarks. Opening hours come from a
+   new `data/opening-hours.csv` and a `002` migration; existing data and migrations stay as they
+   are. The exhaustive optimiser gains the same rules first, so the equality check still holds.
+   The trip time limit is a constraint on the shopper's trip: the solver has no run-time cap and
+   always returns a proven answer.
+3. **A small promotion rule language**: multi-buy, loyalty prices, coupons and minimum spend,
+   priced exactly by the optimiser and checked against a brute-force reference on inputs small
+   enough to try every assignment of lines to stores.
+4. **Price-target alerts** driven by the same pricing engine.
+5. If time remains, **a crash-safe sync engine** for messy legacy supermarket feeds: a
+   deterministic fake feed server and an idempotent sync.
+
+### Success targets
+
+Each target is checked by automated tests:
+
+- **Exact equivalence**: deeply equal to the exhaustive optimiser on every generated input of up to
+  16 stores.
+- **24 stores**: three generated 24-store, 30-line instances (stores within about 9 km of home,
+  `travelCostPerKm` 0.5, `maxStores` 24) finish in under 4 s in total, or in under 1.5 s in total
+  without a home location.
+- **40 stores**: three generated 40-store, 150-line instances with opening hours and a trip time
+  limit each finish in under 10 s.
+- **No fallback to exhaustive search**: a 20-store instance finishes in under 1.5 s; visiting every
+  subset takes about 3 s there.
+- **Deterministic and pure**: no randomness, no clock, no state between calls, no mutated arguments.
 
 ## Requirements
 
