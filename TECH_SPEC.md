@@ -276,6 +276,37 @@ the threshold counts). A single snapshot never yields a deal. Several points for
 product and date count as one snapshot (the last one wins). Results sort by `dropPct` descending,
 then `productId`, then `storeId`.
 
+### 5.7 Purchase optimisation at city scale: `optimizePurchaseLarge`
+
+Roadmap milestone 1; drafted in step 1 (decision D-283) and approved in step 2.
+
+`optimizePurchaseLarge(lines, stores, prices, options): OptimizationResult`, in
+`src/utils/optimizerLarge.ts` (not re-exported from `src/utils/index.ts`), takes the same arguments
+as `optimizePurchase` and is meant for city-sized inputs (about 40 stores and 150 lines).
+
+- **Same answer.** For every input its result is deeply equal to `optimizePurchase`'s on the same
+  input: `bestPlan`, `cheapestSingleStore`, every `byStoreCount` entry, `unpricedKeys`,
+  `savingsVsSingleStore`, every route and every rounded cost. Every rule of 5.4 applies unchanged,
+  including the ranking and its tie-breaks, the clamping of `maxStores`, and travel priced with
+  `planRoute` (5.5) through the plan's stores in input order. "Exact" means equal to the exhaustive
+  search. For a plan of 9 stops or more that search prices travel with `planRoute`'s heuristic route,
+  so such a plan is the cheapest by that route, not necessarily by the shortest possible trip.
+- **Same errors.** It throws for the same inputs as `optimizePurchase`, with the same error class. The
+  messages `optimizePurchase` writes about its own arguments name `optimizePurchaseLarge` instead;
+  errors raised by `planRoute` (a home or a store without finite coordinates, an unknown travel
+  mode) are identical, including which store is named. A store without finite coordinates makes it
+  throw exactly when `optimizePurchase` would: when some plan of at most `maxStores` stores buys
+  something there.
+- **Method.** Branch and bound: it does not visit every subset of stores. Travel is bounded with a
+  lower bound of the shortest round trip through the stores a branch must visit, never with a
+  `planRoute` result. The bounds go through the rounding of 5.4 (distance to 2 decimals, cost to
+  cents) with a safety margin.
+- **Pure.** No randomness, no clock, no state between calls, no change to its arguments. There is no
+  run-time cap: it always returns the proven answer.
+- **Performance** (on the seeded city generator of `tests/fixtures/cityInstances.ts`): three
+  24-store, 30-line instances (stores within 9 km of home, 0.5 per km, `maxStores` 24) in under 4 s
+  in total, or under 1.5 s in total without a home; a 20-store instance in under 1.5 s.
+
 ## 6. HTTP API
 
 All routes are under `/api`; the endpoint list, methods, query strings and bodies are those of
@@ -1204,5 +1235,6 @@ one unit of each must give:
 
 - Distances are straight-line; travel time uses a fixed average speed per mode.
 - The optimiser is exponential in the number of stores (2^n); it is meant for about 8 stores.
+  `optimizePurchaseLarge` (5.7) gives the same answer for city-sized inputs.
 - Shared-list sync is polling, not push.
 - Photo upload of a list is not implemented.

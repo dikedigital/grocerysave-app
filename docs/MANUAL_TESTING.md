@@ -54,7 +54,12 @@ section says what it covers and what is not testable yet.
 | Client, iteration 1, step 5 | `src/components/comparison/ComparisonTable.tsx` (7.1.6), what it shows; the savings card's dash when no store is complete (D-241) | done | [M46](#m46-the-price-matrix-comparisontabletsx-what-it-shows-client-iteration-1-step-5) |
 | Client, iteration 1, step 6 | `ComparisonTable.tsx`: the price history buttons (mouse and keyboard), the marked row, colour never the only signal (TECH_SPEC 7.1 complete except `DealsList`) | done | [M47](#m47-the-price-matrix-behaviour-and-accessibility-client-iteration-1-step-6) |
 | Client, iteration 1, end | D-244 (the matrix footer keeps its data); final run of the iteration; the real page | done | [M48](#m48-end-of-client-iteration-1-final-run-and-the-real-page) |
-| Next | TECH_SPEC 7.2 (plan and route view) and 7.3 (`DealsList`, `tripValidation`, the shopping-list pieces) | not started | |
+| Client, iteration 2 | TECH_SPEC 7.2, the plan and route view: `mapProjection.ts`, `planKey.ts`, `PlanStoreCard`, `StoreCountTable`, `PlanSummary`, `RouteMap`; the license; map labels under stress | done | [M49](#m49-the-map-projection-createprojection-client-iteration-2-step-1) to [M54](#m54-the-license-and-the-map-under-stress-client-iteration-2-step-6) |
+| Client, iteration 3 | TECH_SPEC 7.3: `shopping-list/format.ts`, `tripValidation.ts`, `DealsList`, `ListCard`, `ImportPreview`, `ListItemRow`; the travel cost and quantity limits | done | [M55](#m55-list-display-helpers-shopping-listformatts-client-iteration-3-step-1) to [M60](#m60-the-item-row-shopping-listlistitemrowtsx-client-iteration-3-step-6) |
+| Roadmap milestone 1, step 1 | `optimizePurchaseLarge` (branch and bound, `src/utils/optimizerLarge.ts`, `tourBound.ts`); the seeded city generator; the equality harness, proven with the exhaustive optimiser on both sides; the README timing targets for 20 and 24 stores | done | [M61](#m61-optimizepurchaselarge-the-seeded-city-generator-and-the-equality-harness-roadmap-milestone-1) |
+| Roadmap milestone 1, step 2 | Store selection without a home: `selectStores` (`src/utils/storeSelection.ts`), store classes (identical branches), the earliest tight choice of stores; equality on no-home instances (891 by hand, 20 and 24 stores); the stats name the block | done | [M62](#m62-store-selection-without-a-home-roadmap-milestone-1-step-2) |
+| Roadmap milestone 1, step 3 | The travelling-salesman lower bound: `heldKarpBoundKm` (1-tree with penalties by subgradient ascent) and why it is valid, checked on the 12-store case (all 4,095 subsets, 527,345 pairs); a home at a travel cost of 0 runs store selection and routes only the final plans | done | [M63](#m63-the-travelling-salesman-lower-bound-checked-on-12-stores-roadmap-milestone-1-step-3) |
+| Roadmap milestone 1, step 4 | `byStoreCount` and ties: the shared cutting rules (`pruning.ts`: per store count, `>` not `>=`), 19 tie cases built on purpose, the Held-Karp bound warm-started from the parent branch; the milestone's open points, risks and next steps | done | [M64](#m64-bystorecount-and-ties-the-bound-the-standard-way-roadmap-milestone-1-step-4) |
 
 **UI: nothing is testable in the browser yet** (checked at stage 3). Every page that uses the logic
 built so far (`/lists/:id` with the bulk add form, `/compare`, `/plan`, `/deals`) is behind login,
@@ -147,6 +152,11 @@ bash tests/run-logged.sh unit npm run test:unit
 | `npx tsx tests/manual/optimize-timing.ts` | Times `optimizePurchase` for 8 stores, 16 lines, maxStores 8 and a home (golden basket, and a worst case where all 255 subsets need their own route): first call, then min / median / max of 50 calls. Exits 1 over 2 s. |
 | `npx tsx tests/manual/optimize-edges.ts` | Runs the caller edge cases (no stores, no lines, unpriced items, maxStores below 1 or above the store count) without and with a home, prints each result. Exits 1 if any throws. |
 | `npx tsx tests/manual/optimize-bruteforce.ts` | `optimizePurchase` next to an independent brute force on a small instance (5 stores, 8 items) for maxStores -2..9, without and with a home; says whether every field agrees. Exits 1 on a disagreement. |
+| `npx tsx tests/manual/optimize-large.ts [--self] [corpus] [--no-times]` | The equality harness (M61, M62): `optimizePurchaseLarge` against the exhaustive `optimizePurchase` on a corpus of seeded city instances (`small`, the default: 118; `mid`, `heuristic`, `sixteen`, `edge`, `all`; without a home: `nohome` (400), `nohome-large` (15), `nohome-all` (891)), one table row per instance with the reference answer and `yes`/`**NO**`, then `EQUALITY: n of n instances equal`. `--self` puts the exhaustive optimiser on both sides (proves the harness). `--wrong` runs the 14 deliberately wrong optimisers and shows where each is caught. `--city <seed> <stores> <lines> [--no-home] [--rate r] [--max k] [--walking] [--variation v] [--stockout p] [--check]` shows one city's plans, the block that ran (`search: storeSelection` or `withTravel`) and its work counts, and with `--check` compares with the exhaustive optimiser. `--no-times` leaves out timings and work counts so the output can be diffed. Exit 1 on a difference. |
+| `npx tsx tests/manual/optimize-large-timing.ts [--exhaustive \| --exhaustive24]` | The README timing targets (M61.5): three 24-store instances with and without a home, one 20-store instance; since step 2 (M62.4) also three 40-store, 150-line cities without a home, and, without a target, 24-store cities where every branch prices differently; the median of 3 runs after a warm-up, the work counts, and with `--exhaustive` (20 stores, about 10 s more) or `--exhaustive24` (also the six 24-store ones, 1 to 3 minutes each) the exhaustive optimiser's time and the equality check. Exit 1 when a target is missed or an answer differs. |
+| `node tests/manual/optimizerLarge-mutations.mjs [--only unit\|ties]` | The deliberate-bug check of `optimizePurchaseLarge`, its bounds, the store-selection block and the shared rules (M61.6, M62.5, M63.6, M64.5): 40 bugs; the 29 of group `unit` must make one of the five milestone suites fail, the 11 of group `ties` must make `optimizerTies.test.ts` fail on its own. About 50 minutes (the `ties` group alone about 1 minute), no database; run it in the background. |
+| `npx tsx tests/manual/optimize-ties.ts` | The tie cases built on purpose (M64.2): per case the block that ran, the winner, the witness with the same figures, what decided, the winner with the stores reversed, and the comparison with the exhaustive optimiser. Deterministic: diff it with `tests/manual/optimize-ties.expected.md`. Exit 1 if a case is not as built. |
+| `npx tsx tests/manual/tour-bound.ts` | The travelling-salesman lower bounds on the 12-store case (M63): the 1-tree edge by edge, the Held-Karp ascent iteration by iteration, the exact shortest round trip and planRoute; then every subset, every pair of a subset inside a larger one, and random penalties. Deterministic: diff it with `tests/manual/tour-bound.expected.md`. Exit 1 if a check fails. |
 | `npx tsx tests/manual/feed.ts [--summary \| --raw [--sku <code>]...] [--provider <id>] <file.csv\|->...` | Runs a price feed adapter on feed files and prints the rows it returns (sku, price, regularPrice, onSale), the number skipped and **which lines** were skipped. The provider comes from the chain folder (`data/mock-api/<chain>/`) or `--provider`; `-` reads stdin. `--summary` prints one line per file. `--raw` prints **each raw line next to what the adapter returns** for it (or `skipped`); `--sku` (repeatable) keeps only those SKUs. The adapter comes from `getProvider`, so an unknown `--provider` prints its `Unknown price provider ...` error and exits 1. Each file is parsed with the process logger, so the run writes real execution logs (stderr and `logs/app/`; `LOG_CONSOLE=false` quiets stderr). The skipped lines (with their reasons) and the `--raw` view come from the records the adapter logged. |
 | `npx tsx tests/manual/fetch-feed.ts [--data-dir <dir>] [--provider <id>] (--all \| <chain>...)` | Calls `fetchChainFeed` (the mocked supermarket API) for chains and prints, per snapshot, the date, rows, rows on sale, rows skipped and how many of the 16 golden SKUs it contains. The provider comes from `data/stores.csv` unless `--provider` is given. A rejected chain id prints the error and exits 1. Writes execution logs like the server. |
 | `npx tsx tests/manual/sync-run.ts [--reset] [--syncs <n>] [--data-dir <dir>]` | Against `TEST_DATABASE_URL`: migrates, runs `seedCatalog`, runs `syncPrices` (n times), then prints what `syncPrices` returned, the `sync_runs` table, the row counts and `price_history` per chain. `--reset` empties the database first and is refused unless its name contains `test` (D-90). Writes execution logs. Exits 1 if a chain's run is `error`. |
@@ -7986,3 +7996,572 @@ maximum refused, rounding first, ten million, the spec's message, Infinity given
 
 Not changed (DECISIONS, end of iteration 3): `AddItemForm` has no such limit, and a positive quantity that rounds to 0
 (`0.0004`) still reaches the server, which refuses it with its own message.
+
+## M61. `optimizePurchaseLarge`, the seeded city generator and the equality harness (roadmap milestone 1)
+
+What exists: `optimizePurchaseLarge` (`src/utils/optimizerLarge.ts`, with the round-trip bounds of
+`src/utils/tourBound.ts`), a branch-and-bound solver that must return **exactly** what the exhaustive
+`optimizePurchase` returns (README roadmap, "What exact means"; draft TECH_SPEC 5.7); the seeded city
+generator (`tests/fixtures/cityInstances.ts`); and the equality harness (`tests/fixtures/optimizerHarness.ts`,
+with the deliberately wrong optimisers of `tests/fixtures/wrongOptimizers.ts`). The harness was first run with the **exhaustive optimiser on both sides**, to prove it works, before it
+was used on the new solver. `src/utils/optimizer.ts` is unchanged. Decisions D-283 to D-293. Everything
+below was run in this step; the outputs are the real ones (timings differ from machine to machine).
+
+Setup used: the project's `node_modules` (0.1), the Postgres cluster of 0.5, `npm run
+db:reset` (`8 chains, 8 stores, 40 products, 1136 price rows, 8 sync runs, 2 users, 1 household(s), 2 lists
+(22 items)`), `bash vm-selftest.sh`: `ALL OK`. Baseline before any change: `npm test` **84 suites, 3548
+tests**, all passed (`logs/tests/20261206T145620Z-baseline-test.log`).
+
+### M61.1 The automated tests
+
+```bash
+bash tests/run-logged.sh m61-new npx jest --runInBand src/utils/__tests__/optimizerHarness.test.ts src/utils/__tests__/optimizerLarge.test.ts src/utils/__tests__/tourBound.test.ts
+bash tests/run-logged.sh m61-unit npm run test:unit
+bash tests/run-logged.sh m61-full npm test            # needs TEST_DATABASE_URL (0.5)
+```
+
+Expected: the three new suites **75 tests passed** (`optimizerHarness.test.ts` 24, `optimizerLarge.test.ts` 45,
+`tourBound.test.ts` 6), about 45 s in band (within the 60 s allowed for the new tests, D-283). `test:unit`
+**51 suites, 2251 tests** (was 48 / 2176); `test:web` 13 / 448 and `test:api` 23 / 924 unchanged; `npm test`
+**87 suites, 3623 tests** (`logs/tests/20261206T155842Z-m61-full-test.log`, 467 s: the test machine was slow during that run, with Jest at about half a CPU; the baseline took 221 s). Typecheck, lint and build exit 0
+(`...155659Z-m61-typecheck.log`, `...155739Z-m61-lint.log`, `...155813Z-m61-build.log`).
+
+What the suites check:
+
+| Suite | What |
+|---|---|
+| `optimizerHarness.test.ts` | the generator is deterministic (seed 1 gives mulberry32's published numbers) and city-like (stores within 9 km, 8 chains with one price per chain by default); the corpus contains errors, no-home cases, plans of 9+ stores, unpriced and unavailable lines, stores in one building, fractional quantities and clamped `maxStores`; **the exhaustive optimiser on both sides: no difference on 118 instances**; each of the **14 wrong optimisers is caught**; the purity check passes the exhaustive optimiser and catches `Math.random`, `Date.now`, `new Date`, writes to the input and a changing answer; `diffValues` is strict and names the path |
+| `optimizerLarge.test.ts` | equal to the exhaustive optimiser on: 90 cities of 1-10 stores, 25 of 9-12, 10 whose plans visit 9+ stores (heuristic routes), 5 of 13-16 stores, the seed-51 city, 150 tie-heavy and 150 sparse-stock cities, the golden basket (free and from home at 0, 0.35 and 2 per km, `maxStores` 1-8, walking), the small brute-force fixture (`maxStores` -2 to 9), 700 tiny random instances, equal-price and twin-store ties, 22 edge and error cases one by one, a store without coordinates at each of 7 positions; the error messages; the bound helpers (D-291) and the tie rule (D-289) against a brute force; purity and no state between calls; the README targets (work counts and timing) |
+| `tourBound.test.ts` | the 1-tree bound and Held-Karp against a brute force over every visiting order, against larger sets, against planRoute's own route for 2 to 20 stops; and the seed-51 city, where the heuristic route gets longer when a stop is removed |
+
+### M61.2 The generator, and why its defaults are what they are
+
+```bash
+npx tsx tests/manual/optimize-large.ts --city 1 24 30 --no-times | head -8      # one city, the large optimiser's plans
+npx tsx tests/manual/optimize-large.ts --city 1 16 30 --check | tail -3         # with the exhaustive optimiser's time
+```
+
+A city (`cityInstance({ seed, stores, lines, ... })`): stores within 9 km of home (29.2, -81.045), most in a few
+shopping areas, about 1 in 12 in the same building as the store before it; 8 chains (store s in chain s mod 8), each
+with its own price level, and **the same price at every branch** of a chain; 85% of the products stocked per chain;
+12% of prices on sale; prices end in 9 or are round, so ties are common; some lines in halves, thirds, twos and
+threes; 4% of lines with no product; defaults 0.5 per km, driving, `maxStores` = the number of stores. D-284.
+
+**Calibration against the README** ("on this project's generated city-like inputs it takes about 0.4 s at 16 stores
+and 30 lines, 2 s at 16 stores and 150 lines, and about a minute at 24 stores"; "a 20-store instance ... visiting every
+subset takes about 3 s"). Exhaustive `optimizePurchase` on the test machine:
+
+| Instance | Prices per branch (first version) | Prices per chain (the defaults) | README |
+|---|---:|---:|---:|
+| 16 stores x 30 lines | 34 to 52 s | 0.6 to 3.1 s | 0.4 s |
+| 16 stores x 150 lines | 63 to 69 s | 2.6 to 2.9 s | 2 s |
+| 20 stores x 30 lines | not tried | 3.6 to 9.2 s | about 3 s |
+| 24 stores x 30 lines | not tried | 66, 167 and 85 s (seeds 1 to 3) | about a minute |
+
+With prices that differ at every branch, nearly every subset uses a different set of stores and needs its own exact
+route, so the exhaustive search is far slower than the README's; with one price per chain it is in the README's range.
+The correctness corpora turn branch differences back on (`branchVariation`, `branchStockout`) to make more varied
+store sets; the timing targets use the defaults.
+
+### M61.3 The harness, proven with the exhaustive optimiser on both sides
+
+```bash
+npx tsx tests/manual/optimize-large.ts --self --no-times | diff tests/manual/optimize-large-self.expected.md - && echo "M61.3 OK: exhaustive = exhaustive"
+npx tsx tests/manual/optimize-large.ts --wrong | diff tests/manual/optimize-large-wrong.expected.md - && echo "M61.3 OK: every wrong optimiser caught"
+```
+
+Expected: both `OK` lines. The first runs `optimizePurchase` against itself on the 118 instances of the `small`
+corpus (90 cities of 1 to 10 stores, 6 whose plans visit 9+ stores, 22 edge and error cases); every row says `yes`, and
+the last line is `EQUALITY: 118 of 118 instances equal`. Errors are compared too: rows 111 to 117 say `throws
+RangeError` on both sides. The second shows where the harness catches each deliberately wrong optimiser:
+
+| Wrong optimiser | Caught on | First difference |
+|---|---|---|
+| ties go to the later store (stores searched in reverse) | edge: store 4 has no finite latitude (no home: never routed) | result.bestPlan.storeIds[0]: expected "store-01", got "store-06" |
+| maxStores capped at 8 (as the API does) | seed 6: 10 stores x 31 lines, home, 0/km, driving, max 10 | result.bestPlan.storeIds.length: expected 9, got 8 |
+| byStoreCount stops at 8 stores | seed 6: 10 stores x 31 lines, home, 0/km, driving, max 10 | result.byStoreCount.length: expected 9, got 8 |
+| byStoreCount without its largest count | edge: store 4 has no finite latitude (no home: never routed) | result.byStoreCount.length: expected 4, got 3 |
+| best plan grand total one cent high | edge: store 4 has no finite latitude (no home: never routed) | result.bestPlan.grandTotal: expected 79.34, got 79.35 |
+| travel cost from the unrounded distance | seed 4: 9 stores x 40 lines, home, 0.1/km, walking, max 9 | result.byStoreCount[5].travelCost: expected 1.81, got 1.82 |
+| route of the best plan visited backwards | edge: walking | result.bestPlan.route.stops[0].storeId: expected "store-04", got "store-06" |
+| unpricedKeys left out | edge: store 4 has no finite latitude (no home: never routed) | result.unpricedKeys.length: expected 1, got 0 |
+| savings from the items totals (travel forgotten) | edge: walking | result.savingsVsSingleStore: expected 2.1, got 2.45 |
+| cheapest single store chosen without travel | seed 59: 10 stores x 3 lines, home, 0.35/km, driving, max 8 | result.cheapestSingleStore.storeIds[0]: expected "store-09", got "store-01" |
+| an extra field on every plan | edge: store 4 has no finite latitude (no home: never routed) | result.byStoreCount[0].score: unexpected (got 0) |
+| errors swallowed (an empty result instead) | error: store 4 has no finite latitude (home) | expected RangeError: planRoute: store 2 (store-05) needs finite lat and lng, got a result |
+| errors reworded | error: store 4 has no finite latitude (home) | error message: expected "planRoute: store 2 (store-05) needs finite lat and lng", got "optimizePurchaseLarge: invalid input (54)" |
+| errors of another class | error: store 4 has no finite latitude (home) | error class: expected RangeError, got TypeError |
+
+The last line is `WRONG OPTIMISERS: 14 of 14 caught`. **What proving the harness found** (D-285): the first corpus had no
+plan of 9+ stores, so heuristic routes were never compared. The test "the corpus exercises what the large optimiser
+must get right" failed on it, and `heuristicRouteCorpus` was added.
+
+### M61.4 `optimizePurchaseLarge` against the exhaustive optimiser
+
+```bash
+npx tsx tests/manual/optimize-large.ts --no-times | diff tests/manual/optimize-large.expected.md - && echo "M61.4 OK: small corpus equal"
+npx tsx tests/manual/optimize-large.ts mid | tail -2          # 40 cities of 9-12 stores, about 6 s
+npx tsx tests/manual/optimize-large.ts heuristic | tail -2    # 10 cities whose plans visit 9+ stores, about 6 s
+npx tsx tests/manual/optimize-large.ts sixteen                # 8 cities of 13-16 stores, about 20 s
+npx tsx tests/manual/optimize-large.ts --city 51 11 30 --rate 0.02 --variation 1 --stockout 0.05 --check
+npx tsx tests/manual/optimize-large.ts --city 2 24 30 --no-times | diff tests/manual/optimize-large-city.expected.md - && echo "M61.4 OK: 24-store city"
+```
+
+Expected: `M61.4 OK: small corpus equal` (118 of 118, including the 22 edge and error cases: the same answers and the
+same errors), `EQUALITY: 40 of 40 instances equal`, `EQUALITY: 10 of 10 instances equal` and:
+
+```
+| # | Instance | Reference answer | Equal | Exhaustive ms | Candidate ms |
+|---:|---|---|---|---:|---:|
+| 1 | seed 1: 16 stores x 30 lines, home, 0.5/km, driving, max 16 | best 6 store(s) 170.26, 8 count(s) | yes | 3828 | 227 |
+| 2 | seed 2: 16 stores x 30 lines, home, 0.5/km, driving, max 16 | best 7 store(s) 175.61, 7 count(s) | yes | 769 | 71 |
+| 3 | seed 3: 16 stores x 30 lines, no home, max 16 | best 7 store(s) 243.63, 7 count(s) | yes | 300 | 37 |
+| 4 | seed 4: 16 stores x 30 lines, home, 0/km, driving, max 16 | best 6 store(s) 205.79, 8 count(s) | yes | 1417 | 26 |
+| 5 | seed 5: 14 stores x 30 lines, home, 0.5/km, driving, max 14 | best 7 store(s) 137.36, 10 count(s) | yes | 5837 | 167 |
+| 6 | seed 6: 13 stores x 25 lines, home, 0.1/km, walking, max 13 | best 8 store(s) 123.50, 9 count(s) | yes | 1792 | 60 |
+| 7 | seed 7: 15 stores x 40 lines, home, 0.5/km, driving, max 5 | best 5 store(s) 260.46, 5 count(s) | yes | 146 | 10 |
+| 8 | seed 8: 16 stores x 60 lines, home, 0.1/km, driving, max 16 | best 8 store(s) 329.49, 8 count(s) | yes | 3706 | 104 |
+
+EQUALITY: 8 of 8 instances equal
+```
+
+**The seed-51 city** is where the heuristic's route gets longer when a stop is removed (11 stores: 21.32 km; without
+store 1: 22.51 km; `tourBound.test.ts`). With travel at 0.02 per km its best plan visits 10 stores, so its route comes
+from the heuristic; the last lines read:
+
+```
+| 9 | Chain G #7 -> Chain E #5 -> Chain B #2 -> ... -> Chain B #10 | items 161.30 + travel 0.42 (20.96 km, 31 min) = 161.72 |
+| 10 | Chain G #7 -> Chain E #5 -> Chain B #2 -> ... -> Chain B #10 | items 161.30 + travel 0.42 (21.08 km, 32 min) = 161.72 |
+
+time 131 ms; 130 store sets costed, 35 routes planned, 12 exact round-trip bounds, 103 branches (92 cut, 0 dead ends); the exhaustive search visits 2047 subsets
+
+exhaustive optimizePurchase (1787 ms): EQUAL on every field
+```
+
+(The 9- and 10-store plans tie at 161.72: the 9-store plan is the best, fewer stores winning the tie, TECH_SPEC 5.4.)
+Check by eye in the 24-store city (`optimize-large-city.expected.md`, seed 2; a snapshot of the solver's own output, so a regression check only: its equality with the exhaustive optimiser is in the table above): a best plan of 7 stores at 138.22; the
+cheapest single store misses 2 items (no store sells everything there, D-52); plans for 1 to 8 stores, and none larger,
+because with one price per chain a set holds at most one branch of each of the 8 chains (the later branch loses every
+tie).
+
+**20 and 24 stores, by hand** (each 24-store check costs the exhaustive optimiser 1 to 3 minutes; run them in the
+background): `npx tsx tests/manual/optimize-large-timing.ts --exhaustive24`. Run here, each instance on its own:
+
+| Instance | Exhaustive | `optimizePurchaseLarge` | Equal |
+|---|---:|---:|---|
+| seed 1: 20 stores x 30 lines, home | 9,179 ms | 124 ms | yes |
+| seed 2: 20 stores x 30 lines, home | 5,398 ms | 71 ms | yes |
+| seed 3: 20 stores x 30 lines, home | 8,521 ms | 78 ms | yes |
+| seed 1: 20 stores x 30 lines, no home | 2,918 ms | 23 ms | yes |
+| seed 1: 24 stores x 30 lines, home | 66,185 ms | 139 ms | yes |
+| seed 2: 24 stores x 30 lines, home | 166,567 ms | 281 ms | yes |
+| seed 3: 24 stores x 30 lines, home | 84,679 ms | 216 ms | yes |
+
+### M61.5 The README timing targets
+
+```bash
+npx tsx tests/manual/optimize-large-timing.ts --exhaustive
+```
+
+Expected: three tables and `TIMING: all targets met`, exit 0. Run here (median of 3 after a warm-up):
+
+| Target | README | Here | Work |
+|---|---:|---:|---|
+| 3 x 24 stores x 30 lines, home, 0.5 per km, `maxStores` 24 | under 4 s in total | **489 ms** (126, 249, 114) | 2,969 / 11,571 / 11,095 store sets costed, 47 / 54 / 55 routes, of 16,777,215 subsets |
+| 3 x 24 stores x 30 lines, no home | under 1.5 s in total | **215 ms** (36, 83, 95) | 3,718 / 8,420 / 11,229 sets, no routes |
+| 1 x 20 stores x 30 lines, home (no fallback to exhaustive search) | under 1.5 s | **58 ms** (the exhaustive search: 14,153 ms on the same run; the answers equal) | 2,406 sets of 1,048,575 subsets |
+
+The unit tests check the same thresholds after a warm-up, and, on any machine, that fewer than 1% of the subsets are
+costed and fewer than 500 routes planned (D-293). **Found on the way** (D-292): under Jest the same solver first took
+5 times longer than under `tsx` (3.6 s for the three 24-store instances), because Jest runs each test file in a `vm`
+sandbox where reading a global like `Infinity` in a hot loop is slow; with the globals read once into module constants
+it takes about 0.5 s there too. And routing: before the exact round-trip bound (Held-Karp) was checked ahead of
+`planRoute`, seed 2 planned 1,163 routes and took 2.7 s; now 54 routes (D-288).
+
+### M61.6 Deliberate bugs
+
+```bash
+nohup bash tests/run-logged.sh optimizerLarge-mutations node tests/manual/optimizerLarge-mutations.mjs > /tmp/mutations.out 2>&1 &
+```
+
+About 12 to 20 minutes; no database. It plants 18 bugs one at a time in `optimizerLarge.ts` and `tourBound.ts`, runs
+`optimizerLarge.test.ts` and `tourBound.test.ts`, restores the file and prints `caught` or `SURVIVED`. Expected last line:
+`18 caught; survivors: 0; patterns not found or broken: 0` (`logs/tests/20261206T161155Z-optimizerLarge-mutations-3.log`).
+The bugs: a bound equal to the best plan cuts the branch; a set costing the same as the best plan is skipped; every tie
+counted as lost; a branch cut when ONE store count loses; only the largest saving counted; the added stores assumed
+farthest from home; a line only open stores sell counted as unavailable; **the chosen stores' planRoute distance used
+as the bound** (not valid above 8 stops); no slack for the rounded distance; no slack for the rounded cost; a wrong
+1-tree; Held-Karp without the way home; exact bounds switched off; a set with an idle store costed; a store that sells
+nothing costed as a one-store plan; stores routed in another order; `maxStores` rounded; the exhaustive search's error
+order not followed.
+
+**The first run caught 14 of 18** (`...151644Z-optimizerLarge-mutations.log`). The four survivors were real gaps in
+the tests, not in the solver: no instance had a bound exactly equal to the best plan with an earlier set still to find,
+none had plan sizes missing different numbers of lines, and the rounding slacks only change an answer within a cent or
+two. Added: the tie-heavy and sparse-stock corpora (planting the first two bugs by hand made 6 and 9 of their 300
+instances differ) and direct tests of the bound helpers at every rounding step. The second and third runs (the third
+after the suites were trimmed to the time budget) caught 18 of 18.
+
+### M61.7 Errors and purity
+
+The edge corpus shows every rule of `optimizePurchase` kept, one instance per rule:
+
+```bash
+npx tsx tests/manual/optimize-large.ts edge --no-times | tail -24
+```
+
+Expected: 22 rows, all `yes`, `EQUALITY: 22 of 22 instances equal`. Rows 15 to 21 `throws RangeError` on both sides:
+`maxStores` NaN (also with no stores), a travel cost of -0.5 or Infinity with a home, a home with `lat` NaN, an unknown
+travel mode, a store without coordinates. Row 22: the same bad store without a home is never routed, so both return a
+result. The messages about the optimiser's own arguments name the function: `optimizePurchaseLarge: maxStores must be a
+number (got NaN)` (D-286; `planRoute`'s messages are identical). By hand:
+
+```bash
+npx tsx -e "import { optimizePurchaseLarge } from './src/utils/optimizerLarge'; try { optimizePurchaseLarge([], [], {}, { maxStores: NaN, travelCostPerKm: 0, travelMode: 'driving', home: null }); } catch (e) { console.log(String(e)); }"
+```
+
+prints `RangeError: optimizePurchaseLarge: maxStores must be a number (got NaN)`. Purity (no randomness, no clock, no
+state between calls, frozen inputs) is checked by the unit tests on an 8-store city, two 24-store cities and the 22 edge
+cases; `grep -n "Math.random\|Date\|performance" src/utils/optimizerLarge.ts src/utils/tourBound.ts` finds nothing.
+
+### M61.8 Not verified yet, and open points
+
+- **40 stores and 150 lines** (the README's last target) needs opening hours and a trip time limit: milestone 2. Not
+  timed here. Without a time limit, large plans at cheap travel (the `heuristicRouteCorpus` kind) are where the search
+  works hardest.
+- **Equivalence above 16 stores** rests on the 7 instances of M61.4, checked by hand; the unit tests stop at 16 stores
+  (the README's target), because the exhaustive optimiser takes seconds to minutes there.
+- **Open**: TECH_SPEC 5.7 was a **draft** here (D-283), approved in step 2; D-286 (error messages name `optimizePurchaseLarge`;
+  identical text is a one-line change); D-287 (for plans of 9+ stops, "exact" means equal to the exhaustive search with
+  planRoute's heuristic route, not the shortest trip; it depends on D-38's limit, still unacknowledged); D-133 looks
+  resolved and can be closed.
+- Not wired into the API (D-283): `GET /api/lists/:id/optimization` still uses `optimizePurchase` with at most 8 stores.
+
+## M62. Store selection without a home (roadmap milestone 1, step 2)
+
+What exists: without a home, `optimizePurchaseLarge` now runs a block of its own, `selectStores`
+(`src/utils/storeSelection.ts`): store selection only, no distances and no routes. It groups stores with identical
+prices (the branches of a chain) into classes, searches class sets with branch and bound, then picks the earliest
+tight choice of one store per class. With a home, the search of step 1 (M61) runs unchanged. The stats say which
+block ran (`search: storeSelection | withTravel | none`). Decisions D-294 to D-299; the answers of this step (TECH_SPEC 5.7 approved, D-286 and D-287 confirmed, D-133 closed) are recorded there. Focus of the step:
+**equality on no-home instances**.
+
+### M62.1 The automated tests
+
+```bash
+bash tests/run-logged.sh m62-new npx jest --runInBand src/utils/__tests__/storeSelection.test.ts src/utils/__tests__/optimizerLarge.test.ts
+bash tests/run-logged.sh m62-unit npm run test:unit
+bash tests/run-logged.sh m62-full npm test            # needs TEST_DATABASE_URL (0.5)
+```
+
+Expected: `storeSelection.test.ts` **9 passed**, `optimizerLarge.test.ts` **52 passed** (45 in step 1, 7 new no-home
+tests); about 8 s more than step 1. `test:unit` **52 suites, 2267 tests**; `npm test` **88 suites, 3639 tests**.
+Typecheck and lint exit 0 (`logs/tests/20261206T183412Z-step2-typecheck.log`, `...183424Z-step2-lint.log`).
+
+| Suite | What |
+|---|---|
+| `storeSelection.test.ts` (new) | `selectStores` alone against a brute force over every subset (3,000 random price tables with twins, ties and gaps); the grouping into classes; **the later-branch case** (below); identical branches (the earliest is chosen); nothing to choose; `maxStores`; the ranking; the class-level tie rule against a brute force over every class set and every choice of stores |
+| `optimizerLarge.test.ts`, "without a home" (new) | equal to the exhaustive optimiser on 400 no-home cities of 2-12 stores, 15 of 13-16 stores and up to 150 lines, every step-1 corpus with the home removed, and the later-branch case; the stats name the block; three 40-store, 150-line cities in under 1.5 s with fewer than 500 class sets each; purity |
+
+### M62.2 Why classes, and the trap
+
+```bash
+npx tsx tests/manual/optimize-large.ts --city 1 40 150 --no-home | tail -3
+```
+
+Expected last line (time aside): `search: storeSelection; time 42 ms; 8 store classes, 45 class sets costed, 30
+choices of stores searched, 27 branches (23 cut, 0 dead ends); the exhaustive search visits 1099511627775 subsets`.
+The city has 5 branches of each of 8 chains, and the branches of a chain charge the same, as every chain does in the
+app (the price sync writes a chain's feed to every store of the chain, TECH_SPEC 4.2): 40 stores, 8 classes. In step 1
+the same call took 14 s and costed about 470,000 store sets: its bound counted one chain's saving once per branch
+(D-295).
+
+**The trap** (D-295): a later branch cannot simply be dropped when its earlier twin is left out. Stores 0 and 2 are
+one chain (milk 1.00, coffee 5.00); store 1 sells milk at 1.00 and no coffee. In {0, 1} store 0 wins milk (the tie
+goes to the earlier store) and coffee, so store 1 buys nothing; in {0, 2} store 2 buys nothing. The only 2-store plan is
+**{1, 2}**: store 1 wins milk, store 2 coffee. Both optimisers give `byStoreCount` = `[["s0"], ["s1", "s2"]]`
+(test "the later branch of a chain is the only 2-store plan"). In the 400-city corpus, 199 cities have identical
+stores and in 24 a plan must use a later branch (M62.3).
+
+### M62.3 Equality without a home
+
+```bash
+npx tsx tests/manual/optimize-large.ts nohome --no-times | diff tests/manual/optimize-large-nohome.expected.md - && echo "M62.3 OK: 400 no-home cities equal"
+npx tsx tests/manual/optimize-large.ts nohome-large | tail -2     # 15 cities of 13-16 stores, up to 150 lines
+npx tsx tests/manual/optimize-large.ts nohome-all | tail -2       # 891 instances, about 10 s
+```
+
+Expected: `M62.3 OK: 400 no-home cities equal`, `EQUALITY: 15 of 15 instances equal`, and `EQUALITY: 891 of 891 instances
+equal` (the 400 + 15 above, and every corpus of M61 with the home removed: small, mid, heuristic, sixteen, 150
+tie-heavy and 150 sparse-stock cities). The `nohome` rows show the features: `max 0`, `max 2.5`, `max Infinity`,
+lines from 1 to 30, 2 to 4 chains.
+
+**20 and 24 stores, by hand** (without routes the exhaustive optimiser is quicker, but 24 stores still take 1 to 6
+minutes each):
+
+| Instance (no home) | Branch prices | Exhaustive | `optimizePurchaseLarge` | Equal |
+|---|---|---:|---:|---|
+| seed 1: 20 stores x 30 lines | per chain | 4,433 ms | 20 ms | yes |
+| seed 2: 20 stores x 30 lines | per chain | 4,433 ms | 10 ms | yes |
+| seed 3: 20 stores x 30 lines | per chain | 4,216 ms | 8 ms | yes |
+| seed 1: 20 stores x 150 lines | 10% differ, 3% stock-outs | 20,563 ms | 433 ms | yes |
+| seed 4: 20 stores x 30 lines | every branch differs | 4,190 ms | 16 ms | yes |
+| seed 1: 24 stores x 30 lines | per chain | 71,402 ms | 2 ms | yes |
+| seed 2: 24 stores x 30 lines | per chain | 68,429 ms | 12 ms | yes |
+| seed 3: 24 stores x 30 lines | per chain | 77,894 ms | 3 ms | yes |
+| seed 1: 24 stores x 150 lines | per chain | 308,117 ms | 10 ms | yes |
+| seed 4: 24 stores x 30 lines | every branch differs | 90,108 ms | 128 ms | yes |
+| seed 5: 24 stores x 150 lines | 10% differ, 3% stock-outs | 346,040 ms | 1,827 ms | yes |
+
+To repeat one: `npx tsx tests/manual/optimize-large.ts --city 5 24 150 --no-home --variation 0.1 --stockout 0.03 --check`
+(about 6 minutes; the last line is `exhaustive optimizePurchase (... ms): EQUAL on every field`).
+
+### M62.4 Timing
+
+```bash
+npx tsx tests/manual/optimize-large-timing.ts
+```
+
+Expected: `TIMING: all targets met`. The README's no-home target (three 24-store, 30-line cities, under 1.5 s in total)
+now takes **14 ms** (5, 8, 2 ms; 34 to 51 class sets of 8 classes), where step 1 took 215 ms. The step-2 check
+(D-298, to be accepted): three 40-store, 150-line cities without a home, **42 ms** in total (14, 15,
+13 ms; 41 to 59 class sets). For information, with every branch priced differently (24 classes, no identical stores:
+the hardest case, where level 1 is step 1's store search): 151, 38 and 214 ms. The targets with a home are unchanged
+(M61.5).
+
+### M62.5 Deliberate bugs
+
+```bash
+nohup bash tests/run-logged.sh optimizerLarge-mutations node tests/manual/optimizerLarge-mutations.mjs > /tmp/mutations.out 2>&1 &
+```
+
+About 20 minutes. It now plants **27** bugs: the 18 of M61.6 and 9 in `storeSelection.ts` (classes from one line's
+price; only the first branch of a chain tried; a tie never won by a class added later; ties judged by first stores
+only; a set that merely loses its size treated as a dead end; every tie lost; only the largest saving counted; a line
+only a tie can take not counted; any tight choice of stores accepted instead of the earliest). Expected last line:
+`27 caught; survivors: 0; patterns not found or broken: 0`: so it was on the first run of this step
+(`logs/tests/20261206T181451Z-step2-mutations.log`).
+
+### M62.6 Not verified yet, and open points
+
+- **A home with a travel cost of 0** still runs the search with travel (D-294), although its store choice is the
+  same as without a home; using the store-selection block there (and routing only the final plans) is a possible next
+  change, still to be decided.
+- **D-298**: the 40-store no-home check is a target of this step, not the README's; to be accepted or changed.
+- Cities with no identical stores are as hard as in step 1 (level 1 is then step 1's search): 24 stores x 150 lines
+  with 10% different branch prices take 1.3 to 1.9 s. Not a README target.
+
+## M63. The travelling-salesman lower bound, checked on 12 stores (roadmap milestone 1, step 3)
+
+What exists: `heldKarpBoundKm` and `penalisedOneTreeKm` in `src/utils/tourBound.ts`: the Held-Karp lower bound of a
+round trip from home through a set of stores (the 1-tree with penalties raised by subgradient ascent), next to the plain
+1-tree and the exact dynamic programme of step 1. Also in this step (D-300): a home with a travel cost of 0 now runs the
+store-selection block, and only the final plans are routed. Decisions D-300 to D-304; D-294's option (decided as D-300)
+and D-298 (accepted) are recorded there.
+
+### M63.1 Why the bound is valid
+
+For a round trip from home through the stores S (D-301):
+
+1. **1-tree.** Take the round trip's two edges at home away: what is left is a path through S, and a path is a
+   spanning tree of S. So the trip is at least the **shortest spanning tree of S plus the two shortest edges at
+   home**.
+2. **Penalties.** Give every point any number p and weigh edge (i, j) as d(i, j) + p(i) + p(j). A round trip has
+   exactly two edges at every point, so under these weights *every* round trip costs its length + 2 x (sum of p). The
+   cheapest penalised 1-tree is at most that, so **cheapest penalised 1-tree - 2 x (sum of p) <= the shortest round
+   trip, for any p**, negative ones included.
+3. **Ascent.** Choosing p well only makes the bound tighter: a point with three or more tree edges gets a higher p (so
+   the tree avoids it), a point with one edge a lower p. When every point has exactly two edges, the 1-tree is a round
+   trip and the bound *is* the shortest round trip. No convergence is needed for validity: every iteration's value is
+   already a bound.
+4. **Against planRoute and larger sets.** planRoute returns a round trip (exact up to 8 stops, heuristic beyond), so
+   it is at least the shortest one; and the shortest round trip through a larger set is at least as long (the
+   triangle inequality: skipping a stop never lengthens a trip). So the bound of the stores a branch must visit holds
+   for every plan of the branch. planRoute's own route is not such a bound: it can get *shorter* when stores are
+   added (M63.2, section 6).
+
+### M63.2 The 12-store case
+
+```bash
+npx tsx tests/manual/tour-bound.ts | diff tests/manual/tour-bound.expected.md - && echo "M63.2 OK: every bound checked"
+npx tsx tests/manual/tour-bound.ts        # to read it (about 10 s)
+```
+
+Expected: `M63.2 OK: every bound checked`; the last line of the output is `TOUR BOUND CHECKS: all OK`. The case is
+ROUTE_STOPS_12 from home 29.2, -81.05 (the 8 stores of `data/stores.csv` and 4 fictional ones, M9.1). What to check by
+eye:
+
+| Section | Shows |
+|---|---|
+| 1 | twice the farthest store (Northridge, 6.99052 km): **13.98103 km** |
+| 2 | the 1-tree edge by edge: 11 tree edges, 25.36412 km, plus the two shortest home edges (Corner Co-op 1.91257, FreshMart 2.16628): **29.44297 km**; an independent Prim agrees with `oneTreeBoundKm` |
+| 3 | the ascent, iteration by iteration: values go up and down (each is a bound; the best is kept); at **iteration 17 every point has exactly 2 edges**: 33.94496 km, the penalised 1-tree is a round trip, so the bound is the optimum |
+| 4 | the exact shortest round trip, **33.94496 km** (Home -> 9 -> 11 -> 1 -> 4 -> 5 -> 2 -> 6 -> 10 -> 8 -> 7 -> 12 -> 3 -> Home), and planRoute's **33.94 km**, the same trip reversed (its tie rule); the chain 13.98 <= 29.44 <= 33.94496 <= 33.94496 <= planRoute |
+| 5 | all 4,095 subsets: no bound above the subset's shortest round trip or its planRoute route; Held-Karp **99.98%** of the shortest on average (1-tree 87.33%), equal to it on 3,926 subsets, worst 83.26% (corrected in step 4: the first figures, 99.89% and 3,436, came from 30 iterations); planRoute's heuristic longer than the shortest on 47 of its 299 subsets of 9 to 12 stops, by up to 2.26 km |
+| 6 | all **527,345 pairs** I inside U: no bound of I above the shortest round trip of U, and that never shrinks when stores are added; **planRoute's route does shrink in 42 pairs**: the 9 stores {1, 2, 4, 5, 6, 7, 10, 11, 12} take 34.44 km, all 12 only 33.94 km |
+| 7 | 2,000 random subsets with random penalties (-20 to +20 km per point): never above the shortest round trip |
+
+### M63.3 The automated tests
+
+```bash
+bash tests/run-logged.sh m63-new npx jest --runInBand src/utils/__tests__/tourBound.test.ts src/utils/__tests__/optimizerLarge.test.ts src/utils/__tests__/storeSelection.test.ts
+```
+
+Expected: `tourBound.test.ts` **13 passed** (7 new: no penalties = the 1-tree; any penalties give a bound, 1,000 random
+sets; the ascent between the 1-tree and the brute force and 99% tight; deterministic; the 12-store numbers; all 4,095
+subsets and 527,345 pairs; planRoute's route shrinking from 34.44 to 33.94 km); `optimizerLarge.test.ts` **54 passed**
+(2 new for D-300: equality with a home at a rate of 0, including heuristic routes, ties, few-chain cities and the error
+cases; and only the final plans routed); `storeSelection.test.ts` 9.
+
+`test:unit` **52 suites, 2276 tests**; `npm test` **88 suites, 3648 tests**, all passed (`logs/tests/20261206T220613Z-step3-full-test.log`;
+462 s, the test machine was slow during the run). Typecheck and lint exit 0 (`...220108Z-step3-typecheck.log`,
+`...220154Z-step3-lint.log`). The deliberate-bug run: `33 caught; survivors: 0` (`...212641Z-step3-mutations.log`).
+
+### M63.4 A home with a travel cost of 0 (D-300)
+
+```bash
+npx tsx tests/manual/optimize-large.ts --city 1 24 30 --rate 0 | tail -1
+npx tsx tests/manual/optimize-large.ts --city 51 11 30 --rate 0 --variation 1 --stockout 0.05 --check | grep -E "^best plan|^search|^exhaustive"
+```
+
+Expected (times aside): the first line reads `search: storeSelection; ... 8 store classes, 38 class sets costed, 25 choices
+of stores searched, 8 routes planned (the final plans), ...`: no route while searching, 8 for the plans returned. The
+second is the seed-51 city (M61.4) at a rate of 0: its best plan visits **9 stores** (`... Chain B #10 | items 161.30 +
+travel 0.00 (20.96 km, 31 min) = 161.30`), so its route comes from planRoute's heuristic; `... 11 routes planned (the final
+plans) ...`; and the last line `exhaustive optimizePurchase (... ms): EQUAL on every field`.
+
+### M63.5 How the search uses the bound (D-303)
+
+Unchanged in this step: the 1-tree at every branch, and the exact dynamic programme (up to 12 stops) before a set is
+routed. Measured alternatives (24-store README instances with a home, three together): today 518 ms; Held-Karp at every
+branch 1,363 ms (17% fewer sets); only at branches the 1-tree cannot cut 937 ms; before routing sets above 12 stops: no
+change. Only cities where every branch prices differently, with dear travel, gain (16 stores at 2 per km: 2.08 s ->
+0.83 s). `npx tsx tests/manual/optimize-large-timing.ts` still ends `TIMING: all targets met`. Proposed: start each branch's penalties from its parent's (D-303), expected to matter with milestone 2's trip time limit.
+
+### M63.6 Deliberate bugs
+
+`node tests/manual/optimizerLarge-mutations.mjs` (in the background, about 25 minutes) now plants **33** bugs: the 27
+of M62.5 and 6 new: the penalties not taken off again; home's penalty not taken off; only one end of an edge penalised;
+penalties moved the wrong way; a home at a rate of 0 searched with travel; the final plans at a rate of 0 not routed.
+Expected: `33 caught; survivors: 0; patterns not found or broken: 0`.
+
+## M64. byStoreCount and ties; the bound the standard way (roadmap milestone 1, step 4)
+
+What exists: the ranking and the cutting rules of both blocks in one module, `src/utils/pruning.ts` (D-306): a bound
+loses only when **strictly** worse (`>`, never `>=`), a tie is lost only when every set of the branch comes after the
+best plan's stores, and a branch is cut only when **every store count** it can reach loses. The tie cases built on
+purpose, `tests/fixtures/tieCases.ts` (D-307). And D-303 done the standard way (D-305): each branch's Held-Karp ascent
+starts from its parent's penalties (5 iterations). Decisions D-305 to D-308; the status of the milestone (open
+points, risks, what comes next) is at the end of DECISIONS and in the README.
+
+### M64.1 The automated tests
+
+```bash
+bash tests/run-logged.sh m64-ties npx jest src/utils/__tests__/optimizerTies.test.ts
+bash tests/run-logged.sh m64-milestone npx jest --runInBand src/utils/__tests__/optimizerLarge.test.ts src/utils/__tests__/optimizerHarness.test.ts src/utils/__tests__/tourBound.test.ts src/utils/__tests__/storeSelection.test.ts src/utils/__tests__/optimizerTies.test.ts
+```
+
+Expected: `optimizerTies.test.ts` **83 passed** in about 2 s (19 cases x 4 or 5 checks, and 6 tests of the shared
+rules); the five milestone suites **187 passed**, about 70 s in band (`optimizerLarge.test.ts` 55 (one new: the exact
+round trip before routing saves routes, M64.5), `optimizerHarness.test.ts`
+24, `tourBound.test.ts` 16, `storeSelection.test.ts` 9, `optimizerTies.test.ts` 83).
+
+### M64.2 The tie cases
+
+```bash
+npx tsx tests/manual/optimize-ties.ts | diff tests/manual/optimize-ties.expected.md - && echo "M64.2 OK: every tie case as built"
+npx tsx tests/manual/optimize-ties.ts      # to read the table
+```
+
+Expected: `M64.2 OK: every tie case as built`; the table ends `TIE CASES: all as expected`. One row per case: the block
+that ran (`storeSelection` or `withTravel`), the plan the tie is about (the best plan, or the plan of 2 stores), the
+winner with its figures, the **witness** with the **same** figures, what decided, the winner with the stores listed in
+reverse, and the comparison with the exhaustive optimiser (as listed and reversed). Check by eye:
+
+| Case | What to see |
+|---|---|
+| T1, T1h | {s0} 10.00 wins over {s1, s2} 10.00: **fewest stores**; reversed, {s0} still wins (`same`) |
+| T2, T2h | {s0, s1} and {s0, s2} both 5.00, both start with s0: decided at the **second** store; reversed, {s2, s0} |
+| T3 | line p costs 2.00 at s0 and s1: bought at s0 (the test also checks that, reversed, it is bought at s1) |
+| T4 | s0 and s2 are branches of one chain: {s0} wins over its twin {s2} at 6.00 |
+| T6, T6h | `byStoreCount[2]` is {s1, s2} against {s1, s3} at 10.00, while the best plan is {s0} |
+| T7 | {s0} and {s1} each miss one line at 2.00; s2 is cheaper (0.50) but misses two, and loses |
+| T8 | North + East and North + West tie at 4.16 (mirror image); East is listed first |
+| T9 | **rounding of the distance**: Far 4.004 km and Near 4.001 km there and back, both charged 4.00 km (16.00 in all at 3 per km): Far, listed first, wins, although it is farther |
+| T10 | **rounding of the cost**: 4.02 and 4.01 km at 0.10 per km, 0.402 and 0.401, both 0.40: the first listed wins |
+| T11 | a travel cost of 0: a 20 km trip and a 1 km trip tie at 6.00 (store selection; the routes are planned at the end) |
+| T12, T12h, T12z | **no first guess is the earliest set**: the greedy guesses give {s1, s2}, {s0, s3} and {s0, s4}; the search must go through s0, whose own plan (10.00) loses its size against s2 (4.00), and then take {s0, s1} at 2.00, the same cost as {s0, s3}, because it comes first |
+
+### M64.3 Pruning per store count, `>` not `>=`
+
+The shared rules are tested directly (`optimizerTies.test.ts`, "the shared cutting rules"): an equal bound is `ties`, not
+`loses`; more unavailable lines lose whatever the price; an equal bound loses only when the tie is lost, and the tie is
+only computed for an equal bound; `largestLiveSize` keeps a branch when one size may still win, cuts it only when all
+lose, keeps every size without a plan, and passes down only the largest live size. And through the tie cases, which
+catch on their own every tie bug of M64.5.
+
+### M64.4 The bound the standard way (D-305)
+
+Nothing to run by hand beyond M61.5 / M62.4 (`npx tsx tests/manual/optimize-large-timing.ts`: `TIMING: all targets met`;
+here 571 ms for the three 24-store instances with a home, 49 ms without). The tests check that the search's
+allocation-free ascent gives exactly `heldKarpAscent`'s numbers and penalties (200 random cases), and that bounds started
+from a parent's penalties stay below the shortest round trip along 60 random orders of adding the 12 stores.
+Measured effect (D-305): 16 stores with every branch priced differently at 2 per km, 1,895 ms -> 362 ms; the README
+instances slightly slower (327 -> 388 ms), far within their targets.
+
+### M64.5 Deliberate bugs
+
+```bash
+nohup bash tests/run-logged.sh optimizerLarge-mutations node tests/manual/optimizerLarge-mutations.mjs > /tmp/mutations.out 2>&1 &
+node tests/manual/optimizerLarge-mutations.mjs --only ties     # the tie group alone, about 1 minute
+```
+
+About 50 minutes in all; no database. Since step 4 the script plants **40** bugs in two groups: `unit` (29, against the
+five milestone suites) and `ties` (11, against `optimizerTies.test.ts` **alone**, to show that the tie cases catch them on
+their own): an equal total counted as a loss (`>=` for `>`); as many unavailable lines counted as a loss; every tie lost;
+a branch cut at the first store count that loses; a store count without a plan treated as lost; fewest stores ignored;
+earliest stores reversed; an equal-cost set skipped (with travel, and in store selection); a losing set treated as a
+dead end; a line at one price bought at the later store. Expected last line: `40 caught; survivors: 0; patterns not
+found or broken: 0` (`logs/tests/20261206T232543Z-step4-mutations-2.log`).
+
+**Found on the way** (D-307): the tie group first had 3 survivors, because the T5 case did not need the tie rule after
+all (one of the warm start's three starting stores already finds the earliest set); T12 was built so that none does.
+And in the first full run, "exact round-trip bounds switched off" survived: since the bound is warm-started (D-305), the
+exact check before routing saves fewer routes (156 instead of 203 for the three 24-store instances, not 54 instead of
+1,163), and the old limit of 500 routes no longer noticed it. A test now pins the saving (at most 170 routes, and the
+check is used).
+
+### M64.6 20 and 24 stores again, and the full run
+
+The by-hand comparisons of M61.4 and M62.3, run again against the final code of step 4 (the warm-started bound and the
+shared rules), with `npx tsx tests/manual/optimize-large.ts --city <seed> <stores> 30 [--no-home] --check` or
+`npx tsx tests/manual/optimize-large-timing.ts --exhaustive24`. All **17 EQUAL** (the exhaustive times are long
+because the machine was running the full test suite at the same time):
+
+| Instance | Exhaustive | `optimizePurchaseLarge` | Equal |
+|---|---:|---:|---|
+| seeds 1-3: 20 stores x 30 lines, home, 0.5/km | 22,772 / 10,290 / 19,580 ms | 213 / 400 / 379 ms | yes |
+| seeds 1-3: 24 stores x 30 lines, home, 0.5/km | 157,709 / 194,321 / 98,520 ms | 332 / 348 / 326 ms | yes |
+| seeds 1-3: 20 stores x 30 lines, no home | 6,388 / 8,181 / 7,966 ms | 62 / 42 / 20 ms | yes |
+| seed 1: 20 x 150, no home, 10% branch prices, 3% stock-outs | 32,956 ms | 1,140 ms | yes |
+| seed 4: 20 x 30, no home, every branch priced differently | 7,711 ms | 54 ms | yes |
+| seeds 1-3: 24 stores x 30 lines, no home | 136,801 / 118,959 / 113,557 ms | 6 / 20 / 4 ms | yes |
+| seed 1: 24 x 150, no home | 375,559 ms | 20 ms | yes |
+| seed 4: 24 x 30, no home, every branch priced differently | 125,863 ms | 190 ms | yes |
+| seed 5: 24 x 150, no home, 10% branch prices, 3% stock-outs | 461,518 ms | 2,970 ms | yes |
+
+Full run: `npm test` **89 suites, 3735 tests**, all passed (`logs/tests/20261206T235905Z-step4-full-test.log`; 475 s with
+the comparisons above running alongside); `test:unit` 53 suites, 2,363 tests. Typecheck and lint exit 0
+(`...235659Z-step4-typecheck.log`, `...235740Z-step4-lint.log`). The expected outputs of M61, M62 and M63 are unchanged
+(`optimize-large*.expected.md`, `tour-bound.expected.md`).
+
+### M64.7 Open points, main risks, what comes next
+
+See the end of `docs/DECISIONS.md` ("Milestone 1: status at the end of step 4") and the README's roadmap ("Status after
+milestone 1"). The main risk, measured in this step: **with a home, 40 stores x 150 lines already take about 13 s
+without opening hours or a time limit** (32 stores with every branch priced differently, 30 lines, 1 per km: 43 s);
+milestone 2's target is 10 s with hours and a limit. To reproduce one:
+
+```bash
+npx tsx tests/manual/optimize-large.ts --city 1 40 150 | tail -1     # about 13 s
+```
