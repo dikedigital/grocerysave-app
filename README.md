@@ -52,7 +52,7 @@ npm run test:api      # HTTP API against TEST_DATABASE_URL (wiped on each run)
 npm test              # all of the above, in band
 ```
 
-Current state: `test:unit` runs 2,170 tests and `test:web` runs 448. On macOS, one `fetchChainFeed`
+Current state: `test:unit` runs 2,363 tests, `test:web` 448 and `test:api` 924 (`npm test`: 89 suites, 3,735 tests). On macOS, one `fetchChainFeed`
 test fails because the default disk is case-insensitive; it passes on Linux. The comparison
 tests check every number against a golden 16 × 8 price matrix (`tests/fixtures/spreadsheet.ts`).
 `tests/manual/` holds runnable checks and deliberate-bug scripts that confirm the tests catch
@@ -95,7 +95,16 @@ two routes that both fit the opening hours.
 ### Milestones
 
 1. **Branch and bound** with a travelling-salesman lower bound, checked against the exhaustive
-   optimiser.
+   optimiser. **Implemented**: `optimizePurchaseLarge` in `src/utils/optimizerLarge.ts` (with
+   `src/utils/tourBound.ts`, `src/utils/storeSelection.ts` and `src/utils/pruning.ts`), a seeded city
+   generator (`tests/fixtures/cityInstances.ts`), an equality harness proven with the exhaustive
+   optimiser on both sides (`tests/fixtures/optimizerHarness.ts`) and 19 tie cases built on purpose
+   (`tests/fixtures/tieCases.ts`). It is equal to `optimizePurchase` on every generated input tested
+   (up to 16 stores in the unit tests, 20 and 24 stores by hand), and the 20- and 24-store targets
+   below are met. Without a home, or with a travel cost of 0, store selection runs as a block of its
+   own that groups identical branches of a chain; with a home, travel is bounded with the 1-tree and
+   a Held-Karp lower bound of the shortest round trip, warm-started from the parent branch. Decisions
+   D-283 to D-308, manual checks MANUAL_TESTING M61 to M64, spec TECH_SPEC 5.7.
 2. **Pruning, opening hours and the trip time limit**, with benchmarks. Opening hours come from a
    new `data/opening-hours.csv` and a `002` migration; existing data and migrations stay as they
    are. The exhaustive optimiser gains the same rules first, so the equality check still holds.
@@ -107,6 +116,26 @@ two routes that both fit the opening hours.
 4. **Price-target alerts** driven by the same pricing engine.
 5. If time remains, **a crash-safe sync engine** for messy legacy supermarket feeds: a
    deterministic fake feed server and an idempotent sync.
+
+### Status after milestone 1: open points, risks, next
+
+The full tables are at the end of [`docs/DECISIONS.md`](docs/DECISIONS.md) ("Milestone 1: status at the end of
+step 4"). In short:
+
+- **Done**: `optimizePurchaseLarge` equal to the exhaustive optimiser on every input checked (generated cities up to
+  16 stores in the unit tests, 17 instances of 20 and 24 stores by hand, 19 tie cases built on purpose); the milestone-1
+  targets are met. The generator gives every branch of a chain the same prices, as the price sync does (TECH_SPEC 4.2);
+  with a different price at every store the same 24-store targets take about 20 times longer, still under 4 s in total.
+- **Open points**: about twenty decisions of the milestone are still marked Proposed; whether `optimizer.ts` may gain
+  the milestone-2 rules first (milestone 1 left it unchanged on purpose); the tie rule for opening hours; the test time
+  of the milestone's suites (about 70 s on a slow run); when the API switches to the large optimiser; older open
+  decisions (D-27, D-38, D-51, D-101, D-252).
+- **Main risk**: the 40-store target of milestone 2. Without hours or a time limit, 40 stores x 150 lines with a home
+  take from about 3 s to 13 s depending on the machine, because the search with travel tries every combination of a
+  chain's branches; store classes with travel, and the trip time limit, are the planned answer.
+- **Next**: agree the tie rule; add opening hours and the trip time limit to the exhaustive optimiser first; then
+  `data/opening-hours.csv` with a `002` migration, the time limit as a cut in the search, store classes with travel, and
+  the 40-store benchmarks.
 
 ### Success targets
 
